@@ -72,6 +72,13 @@ class ViewAnliegen extends ViewRecord
                         ->label('Gemeldet am')
                         ->dateTime('d.m.Y'),
 
+                    TextEntry::make('seite')
+                        ->label('Seite')
+                        ->url(fn () => $this->record->seitenLink(), shouldOpenInNewTab: true)
+                        ->color(fn () => $this->record->seitenLink() ? 'primary' : null)
+                        ->columnSpanFull()
+                        ->visible(fn () => filled($this->record->seite)),
+
                     // Bewusst NICHT dabei: Priorität, Zuständigkeit, Termin
                     // und erfasste Zeit. Das sind unsere Planungsgrößen. Eine
                     // sichtbare Priorität "niedrig" liest sich für den Kunden

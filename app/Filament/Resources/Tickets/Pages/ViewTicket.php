@@ -287,6 +287,14 @@ class ViewTicket extends ViewRecord
                         ->label('Daraus wurde')
                         ->url(fn () => CustomerResource::getUrl('view', ['record' => $this->record->interessent]))
                         ->visible(fn () => $this->record->interessent !== null),
+
+                    TextEntry::make('seite')
+                        ->label('Seite')
+                        ->url(fn () => $this->record->seitenLink(), shouldOpenInNewTab: true)
+                        ->color(fn () => $this->record->seitenLink() ? 'primary' : null)
+                        ->copyable()
+                        ->columnSpanFull()
+                        ->visible(fn () => filled($this->record->seite)),
                 ]),
 
             // Bilder direkt unter den Eckdaten. Wer ein Ticket öffnet, soll

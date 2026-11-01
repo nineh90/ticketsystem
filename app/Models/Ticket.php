@@ -23,7 +23,7 @@ use Spatie\Activitylog\Support\LogOptions;
 #[Fillable([
     'project_id', 'titel', 'beschreibung', 'art', 'ticket_status_id', 'prioritaet',
     'assigned_to', 'created_by', 'faellig_am', 'position', 'quelle', 'external_ref',
-    'absender_name', 'absender_email',
+    'absender_name', 'absender_email', 'seite',
 ])]
 #[ObservedBy(TicketObserver::class)]
 class Ticket extends Model
@@ -197,6 +197,23 @@ class Ticket extends Model
     }
 
     /** Die Nummer, wie sie überall angezeigt wird: LDX-42. */
+    /**
+     * Die Seite als klickbare Adresse, sonst null (NID-41).
+     *
+     * Nur http und https: das Feld ist Freitext vom Kunden, und "javascript:…"
+     * darf hier nie als Link landen. Bei "www.…" fehlt nur das Protokoll.
+     */
+    public function seitenLink(): ?string
+    {
+        $seite = trim((string) $this->seite);
+
+        return match (true) {
+            preg_match('~^https?://\S+$~i', $seite) === 1 => $seite,
+            preg_match('~^www\.\S+$~i', $seite) === 1 => 'https://'.$seite,
+            default => null,
+        };
+    }
+
     public function kennung(): string
     {
         return $this->customer->kuerzel.'-'.$this->nummer;

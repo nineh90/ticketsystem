@@ -3,6 +3,7 @@
 namespace App\Filament\Kunde\Resources\Anliegen\Schemas;
 
 use App\Filament\Formulare\Anhangfeld;
+use App\Filament\Formulare\Seitenfeld;
 use App\Models\Project;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -14,7 +15,7 @@ use Filament\Schemas\Schema;
 /**
  * Das Formular, mit dem ein Kunde etwas meldet.
  *
- * Vier Felder, mehr nicht. Jedes weitere ist eine Hürde vor einer Meldung,
+ * Fünf Felder, mehr nicht. Jedes weitere ist eine Hürde vor einer Meldung,
  * die wir haben wollen — wer beim Melden eines Fehlers erst Priorität,
  * Fälligkeit und Kategorie einordnen soll, ruft stattdessen an oder schreibt
  * eine Mail, und dann steht es wieder nirgends.
@@ -77,6 +78,9 @@ class AnliegenForm
                 ->maxLength(255)
                 ->placeholder('Neuer Text für die Startseite')
                 ->helperText('Ein Satz genügt.'),
+
+            Seitenfeld::machen()
+                ->helperText('Falls es um eine bestimmte Seite geht. Kann leer bleiben.'),
 
             Textarea::make('beschreibung')
                 ->label('Ausführlich')

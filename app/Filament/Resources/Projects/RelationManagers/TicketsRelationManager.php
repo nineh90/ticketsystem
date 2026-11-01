@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Projects\RelationManagers;
 
 use App\Enums\Prioritaet;
+use App\Filament\Formulare\Seitenfeld;
 use App\Models\TicketStatus;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -54,6 +55,9 @@ class TicketsRelationManager extends RelationManager
             DatePicker::make('faellig_am')
                 ->label('Fällig am')
                 ->displayFormat('d.m.Y'),
+
+            Seitenfeld::machen()
+                ->columnSpanFull(),
 
             Textarea::make('beschreibung')
                 ->label('Beschreibung')

@@ -6,6 +6,7 @@ use App\Enums\Prioritaet;
 use App\Enums\ProjektStatus;
 use App\Enums\TicketArt;
 use App\Filament\Formulare\Anhangfeld;
+use App\Filament\Formulare\Seitenfeld;
 use App\Models\Project;
 use App\Models\TicketStatus;
 use Filament\Forms\Components\DatePicker;
@@ -27,6 +28,9 @@ class TicketForm
                             ->label('Titel')
                             ->required()
                             ->maxLength(255)
+                            ->columnSpanFull(),
+
+                        Seitenfeld::machen()
                             ->columnSpanFull(),
 
                         Textarea::make('beschreibung')
