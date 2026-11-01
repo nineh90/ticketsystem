@@ -7,6 +7,7 @@ use App\Filament\AvatarProviders\InitialenAvatar;
 use App\Filament\Pages\Betrieb;
 use App\Filament\Pages\MeinBereich;
 use App\Filament\Pages\Profil;
+use App\Filament\Resources\Tickets\TicketResource;
 use App\Http\Middleware\PasswortWechseln;
 use App\Http\Middleware\SicherheitsHeader;
 use Filament\Actions\Action;
@@ -146,6 +147,12 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::BODY_START,
                 fn (): string|View => app()->isLocal() ? view('filament.lokal-hinweis') : '',
+            )
+            ->renderHook(
+                PanelsRenderHook::GLOBAL_SEARCH_BEFORE,
+                fn (): string|View => filament()->getCurrentPanel()?->getId() === 'admin' && TicketResource::canCreate()
+                    ? view('filament.ticket-anlegen-knopf')
+                    : '',
             )
             ->middleware([
                 EncryptCookies::class,
