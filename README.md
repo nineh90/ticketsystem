@@ -720,6 +720,13 @@ selbst. Glocke und Mail enthalten die Dateien nicht, nur den Link zum Ticket.
 
 ## Zugang
 
+**Nach der Anmeldung im eigenen Bereich (NID-40).** Läuft die Sitzung bei
+offenem Tab ab, merkt sich Laravel `/` als Ziel, weil wir keinen Referer
+schicken (`Referrer-Policy: no-referrer`). `Anmeldung` verwirft deshalb jedes
+gemerkte Ziel, das nicht im Bereich der jeweiligen Anmeldung liegt; sonst
+landet ein Kunde angemeldet auf der internen Anmeldeseite und kommt in eine
+Schleife.
+
 Ein Konto allein reicht nicht. `User::canAccessPanel()` verlangt zusätzlich
 `panel_zugang = true` und `aktiv = true`, und jede Rolle gehört in genau ein
 Panel: `kunde` ausschließlich in den Kundenbereich, alle anderen ausschließlich

@@ -4,12 +4,14 @@ namespace App\Filament\Auth;
 
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -38,6 +40,45 @@ class Anmeldung extends Login
      * solange es sich um einen gewöhnlichen Fehlschlag handelt.
      */
     private ?string $andererBereich = null;
+
+    public function mount(): void
+    {
+        $this->fremdesZielVergessen();
+
+        parent::mount();
+    }
+
+    public function authenticate(): ?LoginResponse
+    {
+        $this->fremdesZielVergessen();
+
+        return parent::authenticate();
+    }
+
+    /**
+     * Ein gemerktes Ziel gilt nur, wenn es in diesem Bereich liegt (NID-40).
+     *
+     * Läuft die Sitzung bei offenem Tab ab, merkt sich Laravel beim nächsten
+     * Livewire-Aufruf die vorige Adresse. Die kommt aus dem Referer, und den
+     * schicken wir nicht (Referrer-Policy in SicherheitsHeader), also steht
+     * dort "/" — auch für einen Kunden. Er war danach angemeldet, landete
+     * aber auf der internen Anmeldung, die ihn zurückschickte, und so fort:
+     * unter "/" gilt er als nicht angemeldet, und das Ziel bleibt "/".
+     */
+    private function fremdesZielVergessen(): void
+    {
+        $ziel = session('url.intended');
+
+        if (! is_string($ziel)) {
+            return;
+        }
+
+        $imKundenbereich = Str::is(['kunde', 'kunde/*'], ltrim((string) parse_url($ziel, PHP_URL_PATH), '/'));
+
+        if ($imKundenbereich !== $this->istKundenbereich()) {
+            session()->forget('url.intended');
+        }
+    }
 
     /**
      * Die Begrüßung — der einzige Ort, an dem ein "Willkommen" hingehört.
