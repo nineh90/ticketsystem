@@ -17,6 +17,18 @@ use Filament\Notifications\Notification;
 trait StopptLaufendeZeiten
 {
     /**
+     * Filament prüft canView() seit 5.8 bei jedem Nachladen. Die Karten mit
+     * diesem Baustein sollen aber stehen bleiben, wenn die Uhr gestoppt wird,
+     * und "läuft nicht mehr" sagen. canView() entscheidet deshalb nur, ob sie
+     * auf die Seite kommen; beim Nachladen zählt allein, wer fragt. Was sie
+     * zeigen, ist ohnehin auf den Nutzer begrenzt (LaufendeZeiten).
+     */
+    public function bootCanAuthorizeAccess(): void
+    {
+        abort_unless(auth()->user()?->istKunde() === false, 403);
+    }
+
+    /**
      * Eine laufende Buchung beenden — auch eine fremde, wenn man darf.
      *
      * Genau dafür ist die Liste da: die vergessene Uhr eines Kollegen sieht

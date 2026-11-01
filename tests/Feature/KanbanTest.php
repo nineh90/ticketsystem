@@ -10,7 +10,6 @@ use App\Models\Project;
 use App\Models\Ticket;
 use App\Models\TicketStatus;
 use App\Models\User;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -98,11 +97,12 @@ class KanbanTest extends TestCase
 
         $fremdes = Ticket::factory()->create(['ticket_status_id' => $offen->id]);
 
-        $this->expectException(ModelNotFoundException::class);
-
         Livewire::actingAs($mitarbeiter)
             ->test(Kanban::class)
-            ->call('verschieben', $fremdes->id, $arbeit->id, [$fremdes->id]);
+            ->call('verschieben', $fremdes->id, $arbeit->id, [$fremdes->id])
+            ->assertNotFound();
+
+        $this->assertSame($offen->id, $fremdes->fresh()->ticket_status_id);
     }
 
     public function test_mitarbeiter_verschiebt_im_eigenen_projekt(): void

@@ -6,6 +6,7 @@ use App\Filament\Resources\Tickets\TicketResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 class ListTickets extends ListRecords
@@ -39,6 +40,18 @@ class ListTickets extends ListRecords
         return is_string($gemerkt) && array_key_exists($gemerkt, $this->getCachedTabs())
             ? $gemerkt
             : parent::getDefaultActiveTab();
+    }
+
+    /**
+     * Die Tabelle auch schon vor booted().
+     *
+     * Filament setzt sie erst nach mount(), bildet die Sitzungsschlüssel aber
+     * seit 5.8 aus ihr. mount() unten braucht diese Schlüssel, um die gemerkte
+     * Suche zu löschen; ohne das endet jeder Klick auf eine Kachel im Fehler.
+     */
+    public function getTable(): Table
+    {
+        return $this->table ??= $this->table($this->makeTable());
     }
 
     public function mount(): void

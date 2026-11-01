@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\Rolle;
 use App\Filament\Resources\Tickets\Pages\ViewTicket;
 use App\Filament\Resources\Tickets\RelationManagers\TimeEntriesRelationManager;
+use App\Filament\Widgets\MeineUhr;
 use App\Filament\Widgets\WerArbeitetGerade;
 use App\Models\Customer;
 use App\Models\Project;
@@ -166,6 +167,26 @@ class LaufendeZeitenTest extends TestCase
 
         $this->assertFalse($uhr->laeuft());
         $this->assertSame(75, $uhr->minuten);
+    }
+
+    /**
+     * Die Karte ruft alle 30 Sekunden nach. Nach dem Stoppen muss sie das
+     * weiter dürfen, sonst steht statt "läuft nicht mehr" ein Fehler da.
+     */
+    public function test_karten_laden_nach_dem_stoppen_weiter_nach(): void
+    {
+        $nutzer = $this->mitarbeiter();
+        $uhr = $this->uhrLaeuft($nutzer, $this->ticketFuer($nutzer));
+
+        foreach ([MeineUhr::class, WerArbeitetGerade::class] as $karte) {
+            $uhr->update(['beendet_am' => null]);
+
+            Livewire::actingAs($nutzer)
+                ->test($karte)
+                ->call('zeitStoppen', $uhr->id)
+                ->call('$refresh')
+                ->assertOk();
+        }
     }
 
     public function test_mitarbeiter_kann_fremde_uhr_nicht_stoppen(): void

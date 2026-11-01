@@ -84,7 +84,7 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "platform": {
-            "php": "8.4.0"
+            "php": "8.4.1"
         },
         "allow-plugins": {
             "pestphp/pest-plugin": true,

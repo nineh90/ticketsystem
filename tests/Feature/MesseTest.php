@@ -105,9 +105,8 @@ class MesseTest extends TestCase
         $this->actingAs($zugang, 'kunde');
         Filament::setCurrentPanel('kunde');
 
-        Livewire::test(MesseWidget::class)
-            ->assertOk()
-            ->assertDontSee('An Bord der');
+        // Ohne Treffen gibt es die Karte nicht, auch nicht bei direktem Aufruf.
+        Livewire::test(MesseWidget::class)->assertForbidden();
     }
 
     public function test_vergangene_treffen_verschwinden_aus_der_karte(): void
@@ -121,7 +120,7 @@ class MesseTest extends TestCase
         $this->actingAs($zugang, 'kunde');
         Filament::setCurrentPanel('kunde');
 
-        Livewire::test(MesseWidget::class)->assertOk()->assertDontSee('Letzte Woche');
+        Livewire::test(MesseWidget::class)->assertForbidden();
     }
 
     /**
@@ -483,9 +482,7 @@ class MesseTest extends TestCase
         $this->actingAs($kevin);
         Filament::setCurrentPanel('admin');
 
-        Livewire::test(MeineTreffen::class)
-            ->assertOk()
-            ->assertDontSee('Meine Treffen');
+        Livewire::test(MeineTreffen::class)->assertForbidden();
     }
 
     // ------------------------------------------------- Treffen ohne Kunden
