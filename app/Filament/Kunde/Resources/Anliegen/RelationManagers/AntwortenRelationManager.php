@@ -2,12 +2,15 @@
 
 namespace App\Filament\Kunde\Resources\Anliegen\RelationManagers;
 
+use App\Filament\Concerns\NimmtDateienEntgegen;
+use App\Filament\Formulare\Anhangfeld;
 use App\Models\Comment;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
 
 /**
@@ -23,6 +26,8 @@ use Filament\Tables\Table;
  */
 class AntwortenRelationManager extends RelationManager
 {
+    use NimmtDateienEntgegen;
+
     protected static string $relationship = 'comments';
 
     protected static ?string $title = 'Antworten';
@@ -50,9 +55,14 @@ class AntwortenRelationManager extends RelationManager
         return $schema->components([
             Textarea::make('body')
                 ->label('Ihre Antwort')
-                ->required()
+                // Ein Screenshot kann die ganze Antwort sein (NID-39).
+                ->requiredWithout('dateien')
+                ->validationMessages(['required_without' => 'Schreiben Sie etwas oder hängen Sie eine Datei an.'])
                 ->rows(6)
                 ->columnSpanFull(),
+
+            Anhangfeld::machen()
+                ->helperText('Screenshots, Fotos oder PDF, je bis 16 MB.'),
         ]);
     }
 
@@ -62,7 +72,7 @@ class AntwortenRelationManager extends RelationManager
             // Die Sperre beim Lesen. fuerKunden() ist ein Scope am Model und
             // keine Bedingung, die man hier hinschreibt — damit dieselbe
             // Regel gilt, wo immer Kommentare an Kunden gehen.
-            ->modifyQueryUsing(fn ($query) => $query->fuerKunden()->with('autor'))
+            ->modifyQueryUsing(fn ($query) => $query->fuerKunden()->with(['autor', 'anhaenge']))
             ->columns([
                 TextColumn::make('autor.name')
                     ->label('Von')
@@ -78,6 +88,10 @@ class AntwortenRelationManager extends RelationManager
                     ->wrap()
                     // Absätze erhalten — siehe die Beschreibung im Anliegen.
                     ->extraAttributes(['class' => 'whitespace-pre-line']),
+
+                ViewColumn::make('anhaenge')
+                    ->label('')
+                    ->view('filament.kommentar-dateien'),
             ])
             // Älteste oben: ein Gespräch liest man von vorn.
             ->defaultSort('created_at', 'asc')
@@ -88,6 +102,7 @@ class AntwortenRelationManager extends RelationManager
                     ->icon('heroicon-o-paper-airplane')
                     ->modalHeading('Antwort schreiben')
                     ->modalSubmitActionLabel('Absenden')
+                    ->createAnother(false)
                     // Die Sperre beim Schreiben. Beides wird gesetzt und
                     // nicht gewählt: der Urheber, damit niemand unter fremdem
                     // Namen schreibt, und ist_intern, weil es am Model auf
@@ -95,11 +110,15 @@ class AntwortenRelationManager extends RelationManager
                     // interne Notiz landet, wäre für ihn im selben Moment
                     // wieder unsichtbar.
                     ->mutateDataUsing(function (array $data): array {
+                        $data = $this->dateienAusFormular($data);
+
+                        $data['body'] = trim((string) ($data['body'] ?? ''));
                         $data['user_id'] = auth()->id();
                         $data['ist_intern'] = false;
 
                         return $data;
-                    }),
+                    })
+                    ->after(fn (Comment $record) => $this->dateienAnhaengen($this->getOwnerRecord(), $record)),
             ])
             // Kein Bearbeiten, kein Löschen. Ein Gesprächsverlauf, in dem
             // nachträglich etwas verschwindet, ist als Beleg wertlos — für

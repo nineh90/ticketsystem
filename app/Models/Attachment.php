@@ -4,12 +4,13 @@ namespace App\Models;
 
 use App\Support\Dateigroesse;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
 
-#[Fillable(['ticket_id', 'user_id', 'pfad', 'dateiname', 'mime', 'groesse'])]
+#[Fillable(['ticket_id', 'user_id', 'comment_id', 'pfad', 'dateiname', 'mime', 'groesse'])]
 class Attachment extends Model
 {
     use HasFactory;
@@ -35,6 +36,24 @@ class Attachment extends Model
     public function hochgeladenVon(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /** Der Kommentar, zu dem die Datei gehört — leer bei Anhängen am Ticket. */
+    public function comment(): BelongsTo
+    {
+        return $this->belongsTo(Comment::class);
+    }
+
+    /**
+     * Was der Kunde sehen darf: Anhänge am Ticket und Dateien an Kommentaren,
+     * die er auch lesen darf. Dieselbe Sperre wie Comment::scopeFuerKunden —
+     * die Datei einer internen Notiz ist eine interne Notiz (NID-39).
+     */
+    public function scopeFuerKunden(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query) => $query
+            ->whereNull('comment_id')
+            ->orWhereHas('comment', fn (Builder $kommentar) => $kommentar->fuerKunden()));
     }
 
     public function istBild(): bool

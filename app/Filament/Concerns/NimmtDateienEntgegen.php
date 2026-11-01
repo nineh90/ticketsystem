@@ -4,11 +4,12 @@ namespace App\Filament\Concerns;
 
 use App\Filament\Formulare\Anhangfeld;
 use App\Models\Attachment;
+use App\Models\Comment;
 use App\Models\Ticket;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Dateien, die beim Anlegen eines Tickets mitkommen.
+ * Dateien, die beim Anlegen eines Tickets oder Kommentars mitkommen.
  *
  * Das Feld dazu liefert Anhangfeld; hier steht, was danach passiert. Der Weg
  * ist zweigeteilt, weil er es sein muss: hochgeladen wird, bevor das Ticket
@@ -22,7 +23,8 @@ use Illuminate\Support\Facades\Storage;
  *   3. zwischenlagerAufraeumen() — beim Betreten des Formulars aufräumen, was
  *                              andere liegen gelassen haben
  *
- * Benutzt von CreateTicket (intern) und CreateAnliegen (Kundenbereich). Die
+ * Benutzt von CreateTicket (intern), CreateAnliegen (Kundenbereich) und den
+ * beiden Gesprächen am Ticket (Ticketverlauf, AntwortenRelationManager). Die
  * Ablage sieht danach in beiden Fällen gleich aus — das ist der Sinn der
  * gemeinsamen Fassung, denn ausgeliefert werden die Dateien später über
  * dieselbe Route.
@@ -52,14 +54,15 @@ trait NimmtDateienEntgegen
     }
 
     /**
-     * Schritt 2: die Dateien an das eben angelegte Ticket hängen.
+     * Schritt 2: die Dateien an das eben angelegte Ticket hängen — oder an
+     * den eben angelegten Kommentar, dann sind sie so sichtbar wie er.
      *
      * Fehler beim Verschieben werden übersprungen und nicht hochgeworfen: das
-     * Ticket ist zu diesem Zeitpunkt bereits angelegt und hat Benachrichtigungen
+     * Ticket (oder der Kommentar) ist zu diesem Zeitpunkt bereits angelegt und hat Benachrichtigungen
      * ausgelöst. Ein Abbruch hier hinterließe eine Fehlermeldung für etwas,
      * das in Wahrheit angekommen ist.
      */
-    protected function dateienAnhaengen(Ticket $ticket): void
+    protected function dateienAnhaengen(Ticket $ticket, ?Comment $kommentar = null): void
     {
         if ($this->dateien === []) {
             return;
@@ -80,6 +83,7 @@ trait NimmtDateienEntgegen
 
             $ticket->attachments()->create([
                 'user_id' => auth()->id(),
+                'comment_id' => $kommentar?->getKey(),
                 'pfad' => $ziel,
                 'dateiname' => Anhangfeld::anzeigename($ziel),
                 'mime' => $platte->mimeType($ziel) ?: null,

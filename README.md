@@ -708,6 +708,16 @@ intern sind, gingen Fragen im Team unter. Jetzt:
   In der Sammelmail bleibt jeder Kommentar einzeln stehen; zusammengefasst
   wird nur, was ein Stand ist (`MailEreignis::zusammenfassbar`).
 
+**Dateien im Gespräch (NID-39).** An jeden Beitrag lassen sich Bilder und PDFs
+hängen, intern im Verlauf wie beim Kunden unter *Antworten*; es gelten die
+Regeln von `Anhangfeld`, und ein Beitrag darf auch nur aus Dateien bestehen.
+Sie liegen als gewöhnliche `attachments` mit `comment_id` und **sind so
+sichtbar wie ihr Kommentar**: die Datei einer internen Notiz sieht der Kunde
+weder unter *Dateien* noch über die Adresse (`Attachment::scopeFuerKunden`,
+`AttachmentPolicy`). Intern stehen alle im Reiter *Anhänge*, die Spalte *Aus*
+sagt, woher. Die Bildvorschau oben am Ticket zeigt nur Anhänge am Ticket
+selbst. Glocke und Mail enthalten die Dateien nicht, nur den Link zum Ticket.
+
 ## Zugang
 
 Ein Konto allein reicht nicht. `User::canAccessPanel()` verlangt zusätzlich

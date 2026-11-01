@@ -77,6 +77,8 @@ class DateienRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            // Dieselbe Tabelle enthält die Dateien interner Notizen (NID-39).
+            ->modifyQueryUsing(fn ($query) => $query->fuerKunden())
             ->columns([
                 ImageColumn::make('vorschau')
                     ->label('')

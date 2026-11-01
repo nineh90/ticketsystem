@@ -47,6 +47,12 @@ class CommentObserver
 
         $auszug = str($comment->body)->stripTags()->squish()->limit(self::AUSZUG_ZEICHEN)->toString();
 
+        // Ein Screenshot ohne Worte (NID-39). Die Datei selbst ist hier noch
+        // nicht angelegt, der leere Text ist das einzige Zeichen dafür.
+        if ($auszug === '') {
+            $auszug = 'Datei angehängt';
+        }
+
         // Interne Notizen bleiben intern. Das ist die eine Bedingung, an der
         // hier alles hängt: ein Kommentar mit ist_intern = true darf einen
         // Kundenzugang nicht einmal in Form einer Benachrichtigung erreichen,

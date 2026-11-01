@@ -96,7 +96,7 @@
                         <button
                             type="button"
                             wire:click="loeschen({{ $kommentar->id }})"
-                            wire:confirm="Diesen Kommentar löschen?"
+                            wire:confirm="Diesen Kommentar{{ $kommentar->anhaenge->isNotEmpty() ? ' samt Dateien' : '' }} löschen?"
                             class="text-gray-400 hover:text-danger-400"
                         >
                             Löschen
@@ -120,8 +120,12 @@
             @else
                 {{-- Reiner Text: was hier steht, kann ein Kunde getippt haben.
                      Absätze bleiben über whitespace-pre-line erhalten (NID-31). --}}
-                <p class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-gray-200">{{ $kommentar->body }}</p>
+                @if ($kommentar->body !== '')
+                    <p class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-gray-200">{{ $kommentar->body }}</p>
+                @endif
             @endif
+
+            @include('filament.kommentar-dateien', ['dateien' => $kommentar->anhaenge])
         </div>
     @empty
         <p class="py-4 text-center text-sm text-gray-500">
@@ -143,7 +147,42 @@
             class="w-full rounded-lg border-none bg-white/5 px-3 py-2 text-sm text-gray-100 ring-1 ring-white/10 placeholder:text-gray-500 focus:ring-2 focus:ring-primary-500"
         ></textarea>
 
+        @if ($anlagen !== [])
+            <ul class="flex flex-wrap gap-2">
+                @foreach ($anlagen as $index => $anlage)
+                    <li wire:key="anlage-{{ $anlage->getFilename() }}" class="flex items-center gap-1.5 rounded-lg bg-white/5 py-1 pe-1.5 ps-2.5 text-xs text-gray-200 ring-1 ring-white/10">
+                        <span class="max-w-[16rem] truncate">{{ $anlage->getClientOriginalName() }}</span>
+                        <button type="button" wire:click="anlageEntfernen({{ $index }})" title="Nicht mitschicken" class="text-gray-400 hover:text-danger-400">
+                            <x-filament::icon icon="heroicon-m-x-mark" class="h-4 w-4" />
+                        </button>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+
+        @foreach ($errors->get('anlagen*') + $errors->get('neueAnlagen*') as $meldungen)
+            @foreach ((array) $meldungen as $meldung)
+                <p class="text-xs text-danger-400">{{ $meldung }}</p>
+            @endforeach
+        @endforeach
+
         <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <label class="flex cursor-pointer items-center gap-2 text-sm text-gray-300 hover:text-primary-400">
+                {{-- Nach dem Hochladen leeren: sonst meldet das Feld keine
+                     Änderung, wenn man dieselbe Datei noch einmal wählt. --}}
+                <input
+                    type="file"
+                    multiple
+                    wire:model="neueAnlagen"
+                    accept="{{ implode(',', \App\Filament\Formulare\Anhangfeld::TYPEN) }}"
+                    x-on:livewire-upload-finish="$el.value = ''"
+                    class="sr-only"
+                >
+                <x-filament::icon icon="heroicon-m-paper-clip" class="h-4 w-4 text-gray-400" />
+                <span wire:loading.remove wire:target="neueAnlagen">Datei anhängen</span>
+                <span wire:loading wire:target="neueAnlagen">Lädt hoch …</span>
+            </label>
+
             <label class="flex items-center gap-2 text-sm text-gray-300">
                 <input type="checkbox" x-model="intern" class="rounded border-none bg-white/10 text-warning-500 focus:ring-warning-500">
                 <x-filament::icon icon="heroicon-m-lock-closed" class="h-4 w-4 text-warning-400" />
@@ -167,7 +206,7 @@
             <button
                 type="submit"
                 wire:loading.attr="disabled"
-                wire:target="senden"
+                wire:target="senden, neueAnlagen"
                 class="ms-auto flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-primary-500 disabled:opacity-50"
             >
                 <x-filament::icon icon="heroicon-m-paper-airplane" class="h-4 w-4" />
@@ -176,10 +215,10 @@
         </div>
 
         <p x-show="intern" class="text-xs text-gray-500">
-            Bleibt im Team. Eine Frage geht sofort an die gefragte Person und bleibt offen, bis sie hier antwortet.
+            Bleibt im Team, auch die Dateien. Eine Frage geht sofort an die gefragte Person und bleibt offen, bis sie hier antwortet.
         </p>
         <p x-show="! intern" x-cloak class="text-xs text-primary-400">
-            Der Kunde sieht diesen Kommentar in seinem Bereich als Antwort und wird darüber benachrichtigt.
+            Der Kunde sieht diesen Kommentar samt Dateien in seinem Bereich als Antwort und wird darüber benachrichtigt.
         </p>
     </form>
 </div>

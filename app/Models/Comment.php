@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['ticket_id', 'user_id', 'body', 'ist_intern', 'frage_an', 'beantwortet_at'])]
 #[ObservedBy(CommentObserver::class)]
@@ -26,6 +27,15 @@ class Comment extends Model
         'ist_intern' => true,
     ];
 
+    protected static function booted(): void
+    {
+        // Einzeln statt über den Fremdschlüssel: nur so läuft
+        // Attachment::booted() und nimmt die Datei von der Platte mit.
+        static::deleting(function (Comment $kommentar) {
+            $kommentar->anhaenge->each->delete();
+        });
+    }
+
     protected function casts(): array
     {
         return [
@@ -42,6 +52,12 @@ class Comment extends Model
     public function autor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /** Bilder und PDFs zum Kommentar (NID-39). */
+    public function anhaenge(): HasMany
+    {
+        return $this->hasMany(Attachment::class)->orderBy('id');
     }
 
     /** An wen sich der Kommentar als Frage richtet — siehe NID-36. */

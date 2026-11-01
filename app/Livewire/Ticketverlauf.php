@@ -2,6 +2,9 @@
 
 namespace App\Livewire;
 
+use App\Filament\Concerns\NimmtDateienEntgegen;
+use App\Filament\Formulare\Anhangfeld;
+use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Ticket;
 use App\Models\User;
@@ -10,6 +13,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 
 /**
  * Die Kommentare an einem Ticket als Gespräch (NID-36).
@@ -30,6 +35,9 @@ use Livewire\Component;
  */
 class Ticketverlauf extends Component
 {
+    use NimmtDateienEntgegen;
+    use WithFileUploads;
+
     #[Locked]
     public int $ticketId;
 
@@ -39,6 +47,21 @@ class Ticketverlauf extends Component
     public bool $intern = true;
 
     public ?int $frageAn = null;
+
+    /**
+     * Was mit dem Beitrag mitgeht (NID-39).
+     *
+     * @var list<TemporaryUploadedFile>
+     */
+    public array $anlagen = [];
+
+    /**
+     * Die eben gewählten Dateien. Eine eigene Eigenschaft, weil das Dateifeld
+     * seinen Wert ersetzt: wer zweimal wählt, soll beide Male etwas behalten.
+     *
+     * @var list<TemporaryUploadedFile>
+     */
+    public array $neueAnlagen = [];
 
     public ?int $bearbeitet = null;
 
@@ -66,7 +89,7 @@ class Ticketverlauf extends Component
     public function kommentare(): Collection
     {
         return $this->ticket()->comments()
-            ->with(['autor', 'gefragt'])
+            ->with(['autor', 'gefragt', 'anhaenge'])
             ->orderBy('created_at')
             ->orderBy('id')
             ->get();
@@ -86,12 +109,47 @@ class Ticketverlauf extends Component
             ->values();
     }
 
+    public function updatedNeueAnlagen(): void
+    {
+        $this->pruefeDateien('neueAnlagen');
+
+        $this->anlagen = array_values([...$this->anlagen, ...$this->neueAnlagen]);
+        $this->reset('neueAnlagen');
+
+        $this->pruefeDateien('anlagen');
+    }
+
+    public function anlageEntfernen(int $index): void
+    {
+        unset($this->anlagen[$index]);
+
+        $this->anlagen = array_values($this->anlagen);
+    }
+
+    /**
+     * Dieselben Regeln wie Anhangfeld, nur von Hand: das Feld hier ist kein
+     * Filament-Formular. Mit eigenen Sätzen, denn ein lang/-Verzeichnis gibt
+     * es nicht, und "validation.mimetypes" hilft niemandem.
+     */
+    private function pruefeDateien(string $feld): void
+    {
+        $this->validate([
+            $feld => ['array', 'max:10'],
+            $feld.'.*' => ['file', 'mimetypes:'.implode(',', Anhangfeld::TYPEN), 'max:'.Anhangfeld::MAX_KB],
+        ], [
+            $feld.'.max' => 'Höchstens 10 Dateien je Beitrag.',
+            $feld.'.*.file' => 'Das ist keine gültige Datei.',
+            $feld.'.*.mimetypes' => 'Erlaubt sind Bilder (PNG, JPG, GIF, WebP) und PDF.',
+            $feld.'.*.max' => 'Eine Datei darf höchstens 16 MB groß sein.',
+        ]);
+    }
+
     public function senden(): void
     {
         $ticket = $this->ticket();
         $text = trim($this->entwurf);
 
-        if ($text === '') {
+        if ($text === '' && $this->anlagen === []) {
             return;
         }
 
@@ -105,7 +163,9 @@ class Ticketverlauf extends Component
             ? $this->fragbare()->firstWhere('id', $this->frageAn)?->getKey()
             : null;
 
-        Comment::create([
+        $this->pruefeDateien('anlagen');
+
+        $kommentar = Comment::create([
             'ticket_id' => $ticket->getKey(),
             'user_id' => auth()->id(),
             'body' => $text,
@@ -113,7 +173,19 @@ class Ticketverlauf extends Component
             'frage_an' => $frageAn,
         ]);
 
-        $this->reset('entwurf', 'frageAn');
+        // Über das Zwischenlager, damit es nur einen Weg in die Ablage gibt.
+        $this->dateien = array_map(
+            fn (TemporaryUploadedFile $datei): string => $datei->storeAs(
+                Anhangfeld::ZWISCHENLAGER,
+                Anhangfeld::ablagename($datei->getClientOriginalName()),
+                Attachment::PLATTE,
+            ),
+            $this->anlagen,
+        );
+
+        $this->dateienAnhaengen($ticket, $kommentar);
+
+        $this->reset('entwurf', 'frageAn', 'anlagen');
         $this->intern = true;
     }
 

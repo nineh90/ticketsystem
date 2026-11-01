@@ -90,6 +90,7 @@ class AnhaengeRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with('comment'))
             ->columns([
                 ImageColumn::make('vorschau')
                     ->label('')
@@ -106,6 +107,17 @@ class AnhaengeRelationManager extends RelationManager
                 TextColumn::make('hochgeladenVon.name')
                     ->label('Von')
                     ->placeholder('—'),
+
+                // Sagt zugleich, ob der Kunde die Datei sieht (NID-39).
+                TextColumn::make('herkunft')
+                    ->label('Aus')
+                    ->state(fn (Attachment $record) => match ($record->comment?->ist_intern) {
+                        null => 'Ticket',
+                        true => 'Interne Notiz',
+                        false => 'Antwort',
+                    })
+                    ->badge()
+                    ->color(fn (Attachment $record) => $record->comment?->ist_intern ? 'warning' : 'gray'),
 
                 TextColumn::make('created_at')
                     ->label('Wann')

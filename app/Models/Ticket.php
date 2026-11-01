@@ -340,10 +340,15 @@ class Ticket extends Model
         return $this->hasMany(Attachment::class)->latest('id');
     }
 
-    /** Nur die Bilder — für die Vorschau auf der Detailseite. */
+    /**
+     * Nur die Bilder — für die Vorschau auf der Detailseite.
+     *
+     * Ohne die Dateien an Kommentaren: die stehen im Gespräch, und diese
+     * Vorschau sieht auch der Kunde (NID-39).
+     */
     public function bilder(): HasMany
     {
-        return $this->attachments()->where('mime', 'like', 'image/%');
+        return $this->attachments()->whereNull('comment_id')->where('mime', 'like', 'image/%');
     }
 
     /**
