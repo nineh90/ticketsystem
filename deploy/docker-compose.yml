@@ -94,6 +94,9 @@ services:
 
       TICKET_API_TOKEN: ${TICKET_API_TOKEN:-}
       TICKET_API_TOKEN_WEBSITE: ${TICKET_API_TOKEN_WEBSITE:-}
+      # Sunny am MCP-Server (/mcp). Leer = MCP-Server zu. Siehe docs/sunny.md.
+      TICKET_API_TOKEN_SUNNY: ${TICKET_API_TOKEN_SUNNY:-}
+      TICKET_SUNNY_HANDELT_FUER: ${TICKET_SUNNY_HANDELT_FUER:-}
 
     volumes:
       # Nur der Speicher wird beständig gehalten. Der Code kommt vollständig

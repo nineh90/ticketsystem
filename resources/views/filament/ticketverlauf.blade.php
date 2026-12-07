@@ -33,7 +33,7 @@
         >
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span class="font-semibold text-gray-100">
-                    {{ $kommentar->autor?->name ?? 'Gelöschter Zugang' }}
+                    {{ $kommentar->autorAnzeige() }}
                 </span>
 
                 <span @class([

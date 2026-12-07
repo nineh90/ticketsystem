@@ -46,7 +46,9 @@ class TicketObserver
      */
     public function creating(Ticket $ticket): void
     {
-        if ($ticket->assigned_to !== null || $ticket->quelle === Quelle::Manuell) {
+        // Sunny zählt hier wie "manuell": hinter ihr steht Nils, der das
+        // Ticket in Auftrag gibt. Will er es jemandem geben, sagt er es ihr.
+        if ($ticket->assigned_to !== null || in_array($ticket->quelle, [Quelle::Manuell, Quelle::Sunny], true)) {
             return;
         }
 

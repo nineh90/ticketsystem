@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\Quelle;
 use App\Models\TicketStatus;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -52,6 +53,21 @@ class Verlaufstext
         }
 
         return $zeilen ?: ['—'];
+    }
+
+    /**
+     * "Sunny (für Nils)", wenn jemand stellvertretend gehandelt hat — sonst
+     * null, und es bleibt beim Namen des Verursachers.
+     */
+    public static function wer(Activity $eintrag): ?string
+    {
+        $quelle = Quelle::tryFrom((string) $eintrag->getProperty('quelle'));
+
+        if ($quelle === null) {
+            return null;
+        }
+
+        return Stellvertretung::anzeige($quelle, $eintrag->causer?->name);
     }
 
     /**

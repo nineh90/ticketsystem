@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Mcp;
+
+use App\Filament\Resources\Customers\CustomerResource;
+use App\Models\Customer;
+use App\Models\Ticket;
+use App\Models\Treffen;
+use App\Support\Messe;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * Wie Tickets, Kunden und Treffen in Sunnys Antworten aussehen.
+ *
+ * Eine Form für alle Werkzeuge: eine Ticketzeile sieht in der Übersicht
+ * genauso aus wie in der Suche. Sunny soll nicht je Werkzeug lernen müssen,
+ * wo der Link steht.
+ *
+ * Daten stehen in Feldern, nie in einem vorformulierten Satz. Was aus einem
+ * Ticket oder Kommentar stammt, ist Text von Menschen — auch von Kunden —
+ * und geht als Wert zurück, nicht als Teil einer Anweisung an Sunny.
+ */
+class Darstellung
+{
+    /** Die Felder, die jede Ticketzeile braucht, für with(). */
+    public const TICKET_BEZUEGE = ['customer:id,name,kuerzel', 'project:id,name,slug', 'status:id,name,slug,ist_abschluss,wartet_auf_kunde', 'zustaendig:id,name'];
+
+    /** @return array<string, mixed> */
+    public static function ticket(Ticket $ticket): array
+    {
+        $ticket->loadMissing(self::TICKET_BEZUEGE);
+
+        return [
+            'kennung' => $ticket->kennung(),
+            'titel' => $ticket->titel,
+            'kunde' => $ticket->customer?->name,
+            'projekt' => $ticket->project?->name,
+            'status' => $ticket->status?->name,
+            'offen' => ! ($ticket->status?->ist_abschluss ?? false),
+            'prioritaet' => $ticket->prioritaet->value,
+            'faellig_am' => $ticket->faellig_am?->toDateString(),
+            'zustaendig' => $ticket->zustaendig?->name,
+            'url' => $ticket->oeffentlicheAdresse(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function kunde(Customer $kunde): array
+    {
+        return [
+            'kunde' => $kunde->name,
+            'kuerzel' => $kunde->kuerzel,
+            'slug' => $kunde->slug,
+            'betreuung' => $kunde->betreuung?->getLabel(),
+            'ort' => $kunde->ort,
+            'url' => CustomerResource::getUrl('view', ['record' => $kunde], panel: 'admin'),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function treffen(Treffen $treffen): array
+    {
+        $treffen->loadMissing(['customer:id,name', 'project:id,name', 'crew:id,name']);
+
+        return [
+            'id' => $treffen->id,
+            'titel' => $treffen->titel,
+            'beginnt_am' => $treffen->beginnt_am->toIso8601String(),
+            'dauer_minuten' => $treffen->dauer_minuten,
+            'kunde' => $treffen->customer?->name,
+            'projekt' => $treffen->project?->name,
+            'intern' => $treffen->istIntern(),
+            // Ist der Kunde eingeladen? Über Sunny entsteht nie eine
+            // Einladung, die schaltet Nils im Deck frei.
+            'eingeladen' => $treffen->kunden_sichtbar,
+            'abgesagt' => $treffen->istAbgesagt(),
+            'crew' => $treffen->crew->pluck('name')->values()->all(),
+            'besprechungslink' => $treffen->url,
+            'url' => Messe::urlIntern($treffen),
+        ];
+    }
+
+    /**
+     * Wichtigste zuerst: Priorität, dann Fälligkeit (ohne Termin zuletzt),
+     * dann was am längsten liegt.
+     *
+     * @param  Builder<Ticket>  $abfrage
+     * @return Builder<Ticket>
+     */
+    public static function nachPrioritaet(Builder $abfrage): Builder
+    {
+        return $abfrage
+            ->orderByRaw("case prioritaet when 'dringend' then 3 when 'hoch' then 2 when 'normal' then 1 else 0 end desc")
+            ->orderByRaw('faellig_am asc nulls last')
+            ->orderBy('updated_at')
+            ->orderBy('id');
+    }
+}

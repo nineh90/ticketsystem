@@ -14,10 +14,17 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Bewusst Token in der .env und keine Token-Tabelle mit Verwaltung im
  * Dashboard. Angefangen hat es mit genau einem Aufrufer, n8n; seit die
- * Website ihre Anfragen einliefert, sind es zwei. Zwei Zeilen in der .env
- * tragen das noch: jeder Token lässt sich einzeln widerrufen, indem man
- * seine Zeile leert oder neu belegt. Eine Tabelle mit Hashes, Ablaufdatum
- * und Oberfläche lohnt erst, wenn die Liste weiter wächst.
+ * Website ihre Anfragen einliefert, sind es zwei, mit Sunny am MCP-Server
+ * drei. Drei Zeilen in der .env tragen das noch: jeder Token lässt sich
+ * einzeln widerrufen, indem man seine Zeile leert oder neu belegt. Eine
+ * Tabelle mit Hashes, Ablaufdatum und Oberfläche lohnt erst, wenn die Liste
+ * weiter wächst.
+ *
+ * Welche Token an einer Route gelten, steht an der Route:
+ * ApiToken::class.':api,website' für /api/v1, ApiToken::class.':sunny' für
+ * /mcp. Ohne Angabe gelten api und website — so war es vor Sunny. Sunnys
+ * Token öffnet also /api/v1 nicht, und die beiden anderen öffnen /mcp nicht:
+ * wer den Token der Website abgreift, kann damit keine Tickets ändern.
  *
  * Am Token hängt außerdem, woher ein Ticket kommt. Die Quelle wird hier
  * bestimmt und an die Anfrage gehängt — nicht aus einem Feld im Aufruf
@@ -32,15 +39,29 @@ class ApiToken
     /** Unter diesem Namen hängt die Quelle an der Anfrage. */
     public const QUELLE = 'api_quelle';
 
-    public function handle(Request $request, Closure $next): Response
+    /** Welcher Aufrufer unter welchem Konfigurationsschlüssel steht. */
+    private const SCHLUESSEL = [
+        'api' => 'ticketsystem.api_token',
+        'website' => 'ticketsystem.api_token_website',
+        'sunny' => 'ticketsystem.api_token_sunny',
+    ];
+
+    public function handle(Request $request, Closure $next, string ...$aufrufer): Response
     {
+        $aufrufer = $aufrufer === [] ? ['api', 'website'] : $aufrufer;
+
         // Leere Einträge fliegen heraus, bevor verglichen wird: ein nicht
         // gesetzter Website-Token darf nicht heißen, dass ein leerer
         // Bearer-Wert passt.
-        $gueltig = array_filter([
-            Quelle::Api->value => (string) config('ticketsystem.api_token'),
-            Quelle::Website->value => (string) config('ticketsystem.api_token_website'),
-        ], fn (string $token) => $token !== '');
+        $gueltig = [];
+
+        foreach ($aufrufer as $name) {
+            $token = (string) config(self::SCHLUESSEL[$name] ?? throw new \InvalidArgumentException("Unbekannter Aufrufer {$name}."));
+
+            if ($token !== '') {
+                $gueltig[$name] = $token;
+            }
+        }
 
         // Gar kein Token in der Konfiguration darf nicht bedeuten, dass
         // jeder hereinkommt — dann stünde die Schnittstelle nach einem

@@ -8,6 +8,11 @@ Zweiter Aufrufer ist die Website `nils-digital.de`: jede Anfrage aus
 Kontaktformular und Projektfragebogen kommt als Ticket im Projekt `anfragen`
 an (siehe „Die Website als Aufrufer").
 
+Ein dritter Aufrufer hat einen eigenen Weg: Sunny, unsere Assistentin,
+arbeitet über den MCP-Server unter `http://ticketsystem/mcp` mit eigenem
+Token (`TICKET_API_TOKEN_SUNNY`). Ihr Token öffnet `/api/v1` nicht, und die
+beiden Token hier öffnen `/mcp` nicht. Siehe [sunny.md](sunny.md).
+
 ## Adresse
 
 n8n läuft auf demselben VPS und im selben Docker-Netz (`n8n_default`). Es
@@ -44,7 +49,8 @@ die das Ticket trägt: sie folgt dem Token und lässt sich nicht über ein Feld
 im Aufruf setzen. In der Ticketliste lässt sich danach filtern.
 
 Widerrufen heißt: die Zeile leeren oder neu belegen. Der andere Token gilt
-unverändert weiter. Sind **beide** leer, antwortet die Schnittstelle mit
+unverändert weiter. (Sunnys Token `TICKET_API_TOKEN_SUNNY` gilt hier nicht,
+siehe [sunny.md](sunny.md).) Sind **beide** leer, antwortet die Schnittstelle mit
 `503` — sie steht also nach einem unvollständigen Deploy nicht offen.
 
 ## `GET /api/v1/projects`

@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\Erinnerung;
+use App\Enums\Quelle;
 use App\Observers\TreffenObserver;
+use App\Support\Stellvertretung;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -57,7 +59,17 @@ class Treffen extends Model
             'erinnert_1h_at' => 'datetime',
             'kunden_sichtbar' => 'boolean',
             'dauer_minuten' => 'integer',
+            'quelle' => Quelle::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Legt Sunny das Treffen für jemanden an, steht das daran — siehe
+        // Support\Stellvertretung.
+        static::creating(function (Treffen $treffen) {
+            $treffen->quelle ??= Stellvertretung::quelle();
+        });
     }
 
     public function customer(): BelongsTo

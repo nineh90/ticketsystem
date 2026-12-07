@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\DokumentStand;
+use App\Enums\Quelle;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Attachment;
 use App\Models\Comment;
@@ -303,7 +304,10 @@ class Ereignisstrom
                 zeitpunkt: $zeitpunkt,
                 ticket: $ticket,
                 nutzer: $nutzer,
-                was: $quelle->event === 'created' ? 'hat das Ticket angelegt' : 'hat das Ticket geändert',
+                was: ($quelle->event === 'created' ? 'hat das Ticket angelegt' : 'hat das Ticket geändert')
+                    .(($stellvertreter = Quelle::tryFrom((string) $quelle->getProperty('quelle'))) !== null
+                        ? ' (über '.$stellvertreter->getLabel().')'
+                        : ''),
                 zeilen: $quelle->event === 'created' ? [] : Verlaufstext::zeilen($quelle),
             ),
 
@@ -312,7 +316,7 @@ class Ereignisstrom
                 zeitpunkt: $zeitpunkt,
                 ticket: $ticket,
                 nutzer: $nutzer,
-                was: 'hat kommentiert',
+                was: 'hat kommentiert'.($quelle->quelle !== null ? ' (über '.$quelle->quelle->getLabel().')' : ''),
                 // Gekürzt, weil der Strom in einer halben Bildschirmbreite
                 // steht: ein ungekürzter langer Kommentar schöbe alles
                 // Folgende aus dem sichtbaren Bereich. Ganz steht er im

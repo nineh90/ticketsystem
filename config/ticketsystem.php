@@ -24,6 +24,35 @@ return [
     'api_token_website' => env('TICKET_API_TOKEN_WEBSITE', ''),
 
     /*
+     * Eigener Token für Sunny, unsere Assistentin, am MCP-Server unter /mcp.
+     * Erzeugen mit:  php artisan ticket:token --sunny
+     *
+     * Öffnet NUR /mcp, nicht /api/v1 — und umgekehrt öffnen die beiden
+     * Token oben /mcp nicht. Bleibt der Wert leer, ist der MCP-Server zu
+     * (503). Siehe docs/sunny.md.
+     */
+    'api_token_sunny' => env('TICKET_API_TOKEN_SUNNY', ''),
+
+    /*
+     * Für wen Sunny handelt: die Anmeldeadresse eines aktiven Admins.
+     *
+     * Leer heißt: der älteste aktive Admin (in der Praxis Nils). Gesetzt,
+     * aber nicht zu finden, heißt: der MCP-Server ist zu (503) — lieber
+     * gar nicht als für den Falschen.
+     */
+    'sunny_handelt_fuer' => env('TICKET_SUNNY_HANDELT_FUER', ''),
+
+    /*
+     * Unter welchen Hostnamen /mcp antwortet. Sunny ruft über das
+     * Docker-Netz http://ticketsystem/mcp; alles, was über Traefik und die
+     * öffentliche Domain kommt, wird abgewiesen (Middleware\NurIntern).
+     */
+    'mcp_hosts' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('TICKET_MCP_HOSTS', 'ticketsystem,localhost,127.0.0.1')),
+    ))),
+
+    /*
      * Slug des Projekts, in dem die Anfragen der Website ankommen. Danach
      * zählt GET /api/v1/uebersicht die Zahl "anfragen_offen".
      */

@@ -7,6 +7,7 @@ use App\Enums\Quelle;
 use App\Enums\Rolle;
 use App\Enums\TicketArt;
 use App\Observers\TicketObserver;
+use App\Support\Stellvertretung;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Activitylog\Contracts\Activity;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
@@ -66,6 +68,23 @@ class Ticket extends Model
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->useLogName('ticket');
+    }
+
+    /**
+     * Handelt gerade Sunny, steht das am Verlaufseintrag (properties.quelle).
+     *
+     * Der Verursacher bleibt der Mensch, für den sie handelt — so zählt die
+     * Änderung in allen Auswertungen weiter zu ihm. Die Quelle sorgt nur
+     * dafür, dass im Verlauf "Sunny (für Nils)" steht und nicht so getan
+     * wird, als hätte Nils selbst geklickt.
+     */
+    public function beforeActivityLogged(Activity $activity, string $eventName): void
+    {
+        $quelle = Stellvertretung::quelle();
+
+        if ($quelle !== null) {
+            $activity->properties = collect($activity->properties ?? [])->put('quelle', $quelle->value);
+        }
     }
 
     protected $attributes = [

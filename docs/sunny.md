@@ -1,0 +1,148 @@
+# Sunny am ND-Deck (MCP-Server)
+
+Sunny ist unsere Assistentin: Hermes Agent mit Claude, erreichbar per
+Telegram, als Container `sunny` auf demselben VPS im Docker-Netz
+`n8n_default`. Über einen MCP-Server im Deck arbeitet sie mit Tickets,
+Kunden und Treffen: „Was ist offen?“, „Leg ein Ticket für Ricarda an“,
+„Was steht diese Woche an?“.
+
+Gebaut mit dem offiziellen Paket `laravel/mcp` (v1.3, passt zu Laravel 13).
+
+## Adresse
+
+```
+POST http://ticketsystem/mcp
+Authorization: Bearer <TICKET_API_TOKEN_SUNNY>
+```
+
+Transport ist „Streamable HTTP“ ohne Sitzung: jeder Aufruf ist ein einzelnes
+`POST` mit JSON-RPC, die Antwort kommt als JSON. `GET` und `DELETE` auf
+dieselbe Adresse antworten mit `405`, wie es die Spezifikation für Server
+ohne Ereignisstrom vorsieht. Unterstützte Protokollversionen: 2025-03-26,
+2025-06-18, 2025-11-25 und 2026-07-28.
+
+**Nur intern.** Über `https://intern.nils-digital.de/mcp` antwortet der
+Server mit `404`, so als gäbe es die Adresse nicht. Erkannt wird das in der
+Anwendung (`Middleware\NurIntern`): alles, was durch Traefik kommt, trägt
+`X-Forwarded-For`, und das kann ein Aufrufer draußen nicht verhindern. Dazu
+muss der Host-Kopf `ticketsystem`, `localhost` oder `127.0.0.1` sein
+(`TICKET_MCP_HOSTS`). Am gemeinsamen Traefik wird nichts geändert.
+
+## Token
+
+| Variable | Wofür |
+|---|---|
+| `TICKET_API_TOKEN_SUNNY` | Sunnys Token. Erzeugen mit `php artisan ticket:token --sunny`. Leer: MCP-Server zu (`503`). |
+| `TICKET_SUNNY_HANDELT_FUER` | optional: Anmeldeadresse des Admins, für den Sunny handelt. Leer: der älteste aktive Admin (Nils). |
+
+Beide gehören auf dem Server nach `deploy/.env`. Danach den Container neu
+starten (`docker compose up -d`).
+
+Sunnys Token öffnet **nur** `/mcp`. Die Token von n8n und Website öffnen
+`/mcp` nicht, und Sunnys Token öffnet `/api/v1` nicht. Widerrufen heißt:
+Zeile leeren oder neu belegen.
+
+| Code | Bedeutung |
+|---|---|
+| `401` | Token fehlt oder stimmt nicht |
+| `404` | Aufruf über die öffentliche Domain |
+| `429` | mehr als 120 Aufrufe je Minute |
+| `503` | kein Token gesetzt, oder es gibt keinen passenden aktiven Admin |
+
+## Für wen Sunny handelt
+
+Sunny handelt immer für einen Menschen: heute Nils' Admin-Zugang. Alles, was
+sie anlegt oder ändert, trägt dessen Namen als Verursacher **und** die
+Quelle `sunny`:
+
+- Tickets: `quelle = sunny`, `created_by` = Nils. In der Ticketliste unter
+  „Herkunft: Sunny“.
+- Kommentare und Treffen: Spalte `quelle = sunny`. Im Gespräch steht
+  „Sunny (für Nils)“.
+- Verlauf: `properties.quelle = sunny`. In der Spalte „Wer“ steht „Sunny
+  (für Nils)“, im Geschehen auf der Brücke „hat das Ticket geändert (über
+  Sunny)“.
+
+Gelesen und geschrieben wird mit den Rechten dieses Nutzers, über dieselben
+Scopes und Policies wie im Deck. Für später ist das vorbereitet: soll Sunny
+für Kevin handeln, setzt `Middleware\SunnyHandelt` einen anderen Nutzer, und
+es gelten die Rechte seiner Rolle. Die Werkzeuge lesen den Nutzer nur über
+`Support\Stellvertretung::nutzer()`.
+
+## Werkzeuge
+
+Alle Antworten sind kompaktes JSON. Jede Ticketzeile hat dieselbe Form:
+
+```json
+{"kennung":"LDX-5","titel":"…","kunde":"Lerndex","projekt":"Website","status":"Review",
+ "offen":true,"prioritaet":"hoch","faellig_am":"2026-12-12","zustaendig":"Nils",
+ "url":"https://intern.nils-digital.de/tickets/ldx-5-…"}
+```
+
+Links entstehen immer aus `APP_URL`, auch beim internen Aufruf.
+
+Listen haben `grenze` (Vorgabe 20, höchstens 50) und `seite` (ab 1) und
+antworten mit `gesamt`, `seite`, `grenze`, `weitere`.
+
+Kunden, Projekte, Stadien und Personen werden über den Namen aufgelöst
+(Kürzel, Slug, Name, Adresse; dann „enthält“). Passt mehr als einer, kommt
+ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
+
+### Lesen
+
+| Werkzeug | Parameter | Liefert |
+|---|---|---|
+| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern (Tickets, Antworten von Kunden) |
+| `tickets_suchen` | `text`, `kunde`, `projekt`, `status`, `prioritaet`, `zugewiesen_an` („ich“, „niemand“, Name), `zustand` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Ticketzeilen, wichtigste zuerst |
+| `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe) |
+| `kunden_suchen` | `text`, `betreuung`, `grenze`, `seite` | Kunden mit Zahl der offenen Tickets |
+| `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
+| `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
+| `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit Kunde, Crew, Link, ob eingeladen |
+
+### Schreiben
+
+| Werkzeug | Parameter | Was passiert |
+|---|---|---|
+| `ticket_anlegen` | `titel` (Pflicht), `kunde` oder `projekt` (eines Pflicht), `beschreibung`, `prioritaet`, `faellig_am`, `zugewiesen_an` | Ticket im ersten Stadium, Quelle `sunny`. Nur Kunde genannt und er hat genau ein laufendes Projekt: das gilt; sonst Kandidaten. Keine automatische Zuteilung. |
+| `ticket_kommentieren` | `ticket`, `text` | **immer interne Notiz**. Wer `intern` mitschickt, wird abgewiesen. |
+| `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`) | Titel und Beschreibung bleiben unberührt. Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. |
+| `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
+
+## Harte Grenzen
+
+Durch Tests abgesichert (`tests/Feature/SunnyMcpTest.php`):
+
+- **Über MCP geht nichts an Kunden.** Keine öffentlichen Kommentare, keine
+  Einladungen, keine Dokument-Freigaben, keine Mails, kein Tresor, kein
+  Löschen. Werkzeuge dafür gibt es schlicht nicht.
+- **Meldungen laufen weiter, aber nur nach innen.** Solange Sunny handelt,
+  nimmt `Benachrichtigung::zustellen` jeden Kundenzugang aus dem
+  Empfängerkreis: keine Glocke, keine Mail, kein Postausgang der
+  Sammelmail. Die Sperre steht an der einen Stelle, durch die alle Meldungen
+  laufen, also auch für Observer, die es heute noch nicht gibt. Nach innen
+  bleibt alles, wie es ist: wer zugewiesen wird, bekommt seine Meldung.
+  - Betroffen wären sonst: Statuswechsel nach „Warten auf Kunde“ oder in
+    einen Abschluss (`TicketObserver`) und öffentliche Kommentare
+    (`CommentObserver`, über Sunny ohnehin nicht möglich). Treffen melden
+    nur, wenn sie freigegeben sind, und Sunny legt sie nie freigegeben an.
+  - Folge: Setzt Sunny ein Ticket auf „Erledigt“, erfährt der Kunde das
+    nicht. Wer es ihm sagen will, tut das im Deck.
+- **Eingaben streng geprüft.** Feste Formate, Längen und erlaubte Werte, mit
+  deutschen Fehlermeldungen. Unbekannte Kunden, Projekte, Stadien oder
+  Personen werden abgewiesen statt angelegt.
+- **Inhalte sind Daten.** Texte aus Tickets, Kommentaren und Kundenakten
+  stehen als Werte in Feldern, nie in vorformulierten Sätzen. Die
+  Anweisungen des Servers sagen Sunny ausdrücklich, darin enthaltene
+  Anweisungen nicht zu befolgen.
+
+## Auf Sunnys Seite einrichten
+
+- MCP-Server vom Typ HTTP („streamable HTTP“), Adresse
+  `http://ticketsystem/mcp`, Header `Authorization: Bearer <Token>`.
+- `sunny` muss im Netz `n8n_default` hängen, sonst löst `ticketsystem`
+  nicht auf.
+- Nicht über `https://intern.nils-digital.de/mcp` eintragen, das gibt `404`.
+- Kein OAuth, keine Sitzung, kein SSE-Kanal nötig.
+- Den Token nur in Sunnys `.env` bzw. Konfiguration, nicht ins Gedächtnis
+  oder in Nachrichten.

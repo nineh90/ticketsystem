@@ -198,6 +198,16 @@ class Benachrichtigung
         ?Customer $kunde = null,
         ?MailEreignis $ereignis = null,
     ): void {
+        // Handelt gerade Sunny (oder später jemand anderes stellvertretend),
+        // geht nichts an einen Kundenzugang — weder an die Glocke noch per
+        // Mail noch in den Postausgang der Sammelmail. Was Sunny tut, sieht
+        // Nils im Deck, bevor ein Kunde davon erfährt. Hier und nicht im
+        // Werkzeug: durch diese Methode läuft jede Meldung des Systems,
+        // auch die eines Observers, den es heute noch nicht gibt.
+        if (Stellvertretung::aktiv()) {
+            $empfaenger = $empfaenger->reject(fn (User $nutzer) => $nutzer->istKunde())->values();
+        }
+
         // Die Herkunft wird der fertigen Meldung untergemischt statt über
         // Filament gesetzt: dessen Notification kennt nur ihre eigenen Felder,
         // und getDatabaseMessage() wirft alles andere weg. Beim Zurücklesen

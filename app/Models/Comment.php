@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\Quelle;
 use App\Observers\CommentObserver;
+use App\Support\Stellvertretung;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +36,24 @@ class Comment extends Model
         static::deleting(function (Comment $kommentar) {
             $kommentar->anhaenge->each->delete();
         });
+
+        // Schreibt Sunny für jemanden, steht das am Kommentar. Am Modell und
+        // nicht im Werkzeug, damit kein Weg es vergisst.
+        static::creating(function (Comment $kommentar) {
+            $kommentar->quelle ??= Stellvertretung::quelle();
+        });
+    }
+
+    /** "Sunny (für Nils)" oder einfach der Name. */
+    public function autorAnzeige(): string
+    {
+        $name = $this->autor?->name;
+
+        if ($this->quelle !== null) {
+            return Stellvertretung::anzeige($this->quelle, $name);
+        }
+
+        return $name ?? 'Gelöschter Zugang';
     }
 
     protected function casts(): array
@@ -41,6 +61,7 @@ class Comment extends Model
         return [
             'ist_intern' => 'boolean',
             'beantwortet_at' => 'datetime',
+            'quelle' => Quelle::class,
         ];
     }
 

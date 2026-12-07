@@ -37,6 +37,17 @@ enum Quelle: string implements HasLabel
      */
     case Kunde = 'kunde';
 
+    /**
+     * Von Sunny, unserer Assistentin, über den MCP-Server (/mcp) angelegt
+     * oder geändert.
+     *
+     * Sunny handelt immer für einen Menschen von uns (siehe
+     * Support\Stellvertretung) — im Verlauf steht deshalb "Sunny (für
+     * Nils)", nicht bloß ein Name. Wie bei "website" folgt die Quelle dem
+     * Token, nicht einem Feld im Aufruf.
+     */
+    case Sunny = 'sunny';
+
     public function getLabel(): string
     {
         return match ($this) {
@@ -45,6 +56,7 @@ enum Quelle: string implements HasLabel
             self::Website => 'Website',
             self::Email => 'E-Mail',
             self::Kunde => 'Vom Kunden',
+            self::Sunny => 'Sunny',
         };
     }
 }

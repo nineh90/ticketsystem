@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Notifications\PasswortZuruecksetzen;
+use App\Support\Stellvertretung;
 use Filament\Auth\Notifications\ResetPassword as FilamentResetPassword;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -11,6 +12,10 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Wer gerade für wen handelt (Sunny für Nils) — eine Instanz je
+        // Aufruf, siehe Support\Stellvertretung.
+        $this->app->scoped(Stellvertretung::class);
+
         /*
          * Die Reset-Mail ohne Warteschlange verschicken.
          *

@@ -37,6 +37,9 @@ class AktivitaetRelationManager extends RelationManager
 
                 TextColumn::make('causer.name')
                     ->label('Wer')
+                    // Hat Sunny für jemanden gehandelt, steht das dabei:
+                    // "Sunny (für Nils)" statt bloß "Nils".
+                    ->formatStateUsing(fn (?string $state, Activity $record) => Verlaufstext::wer($record) ?? $state)
                     // Leer heißt: nicht von einem Menschen ausgelöst, also
                     // über die Schnittstelle (n8n) oder einen Hintergrundlauf.
                     ->placeholder('System / Schnittstelle'),
