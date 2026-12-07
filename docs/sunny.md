@@ -98,7 +98,7 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `kunden_suchen` | `text`, `betreuung`, `grenze`, `seite` | Kunden mit Zahl der offenen Tickets |
 | `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
 | `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
-| `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit Kunde, Crew, Link, ob eingeladen |
+| `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit `id`, Kunde, Crew, Link, ob eingeladen |
 
 ### Schreiben
 
@@ -108,6 +108,8 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `ticket_kommentieren` | `ticket`, `text` | **immer interne Notiz**. Wer `intern` mitschickt, wird abgewiesen. |
 | `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`) | Titel und Beschreibung bleiben unberührt. Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. |
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
+| `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
+| `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
 
 ## Harte Grenzen
 
@@ -115,7 +117,8 @@ Durch Tests abgesichert (`tests/Feature/SunnyMcpTest.php`):
 
 - **Über MCP geht nichts an Kunden.** Keine öffentlichen Kommentare, keine
   Einladungen, keine Dokument-Freigaben, keine Mails, kein Tresor, kein
-  Löschen. Werkzeuge dafür gibt es schlicht nicht.
+  Löschen (Treffen werden abgesagt, nicht gelöscht). Werkzeuge dafür gibt es
+  schlicht nicht.
 - **Meldungen laufen weiter, aber nur nach innen.** Solange Sunny handelt,
   nimmt `Benachrichtigung::zustellen` jeden Kundenzugang aus dem
   Empfängerkreis: keine Glocke, keine Mail, kein Postausgang der
@@ -125,7 +128,14 @@ Durch Tests abgesichert (`tests/Feature/SunnyMcpTest.php`):
   - Betroffen wären sonst: Statuswechsel nach „Warten auf Kunde“ oder in
     einen Abschluss (`TicketObserver`) und öffentliche Kommentare
     (`CommentObserver`, über Sunny ohnehin nicht möglich). Treffen melden
-    nur, wenn sie freigegeben sind, und Sunny legt sie nie freigegeben an.
+    dem Kunden nur, wenn sie freigegeben sind: Sunny legt sie nie
+    freigegeben an, `kunden_sichtbar` lässt sich über MCP nie setzen, und
+    bei freigegebenen Treffen verweigern `treffen_aendern` und
+    `treffen_absagen` alles, was der `TreffenObserver` dem Kunden melden
+    würde (neuer Beginn, Absage). Die Dauer ist dort ebenfalls gesperrt: sie
+    meldet zwar nichts, ändert aber still den Termin in seinem Kalender.
+    Bei nicht freigegebenen Treffen bekommt die Crew ihre Meldung wie
+    gewohnt.
   - Folge: Setzt Sunny ein Ticket auf „Erledigt“, erfährt der Kunde das
     nicht. Wer es ihm sagen will, tut das im Deck.
 - **Eingaben streng geprüft.** Feste Formate, Längen und erlaubte Werte, mit

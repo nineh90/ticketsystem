@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Project;
 use App\Models\Ticket;
 use App\Models\TicketStatus;
+use App\Models\Treffen;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -120,6 +121,29 @@ class Aufloesen
         $abfrage = Ticket::query()->sichtbarFuer($nutzer);
 
         return (new Ticket)->resolveRouteBindingQuery($abfrage, $angabe)->first();
+    }
+
+    /**
+     * Ein Treffen über seine ID (aus treffen_auflisten) oder einen Link, der
+     * sie enthält (…/treffen/12/kalender).
+     *
+     * Bewusst nicht über den Titel: "Quartalsgespräch" gibt es bei jedem
+     * Kunden, und ein verschobenes falsches Treffen merkt man erst, wenn
+     * jemand vor dem leeren Meet sitzt.
+     */
+    public static function treffen(string $angabe, User $nutzer): ?Treffen
+    {
+        $angabe = trim($angabe);
+
+        if (preg_match('~/treffen/(\d+)(?:/|$|\?)~', $angabe, $teile)) {
+            $angabe = $teile[1];
+        }
+
+        if (! ctype_digit($angabe)) {
+            return null;
+        }
+
+        return Treffen::query()->sichtbarFuer($nutzer)->whereKey((int) $angabe)->first();
     }
 
     /**

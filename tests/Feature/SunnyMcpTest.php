@@ -190,8 +190,8 @@ class SunnyMcpTest extends TestCase
 
         $this->assertSame([
             'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
-            'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_anlegen', 'treffen_auflisten',
-            'uebersicht',
+            'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
+            'treffen_anlegen', 'treffen_auflisten', 'uebersicht',
         ], $namen);
 
         // Und keines, das nach außen geht, den Tresor öffnet oder löscht.
@@ -521,6 +521,169 @@ class SunnyMcpTest extends TestCase
         ], fehlerErwartet: true);
 
         $this->assertSame(0, Treffen::count());
+    }
+
+    // ------------------------------------------- Treffen ändern und absagen
+
+    /** Ein Treffen mit Kunde, Kundenzugang mit Mail und Nils in der Crew. */
+    private function treffenMitKunde(bool $freigegeben): array
+    {
+        $kunde = Customer::factory()->create(['name' => 'Lerndex']);
+        $zugang = $this->kundenzugang($kunde);
+        $kevin = User::factory()->create(['name' => 'Kevin', 'rolle' => Rolle::Mitarbeiter, 'aktiv' => true]);
+
+        $treffen = Treffen::factory()->for($kunde, 'customer')->create([
+            'titel' => 'Abnahme',
+            'beginnt_am' => now()->addDays(3)->setTime(10, 0),
+            'kunden_sichtbar' => $freigegeben,
+            'erstellt_von' => $this->nils->id,
+        ]);
+        $treffen->crew()->sync([$kevin->id]);
+
+        // Was beim Anlegen (freigegeben = Einladung) schon an Meldungen
+        // entstand, zählt hier nicht mit.
+        defer()->invoke();
+        Mail::fake();
+        $zugang->notifications()->delete();
+        $kevin->notifications()->delete();
+
+        return [$treffen, $zugang, $kevin];
+    }
+
+    public function test_treffen_auflisten_liefert_die_id(): void
+    {
+        $treffen = Treffen::factory()->create(['beginnt_am' => now()->addDays(2)]);
+
+        $this->assertSame($treffen->id, $this->werkzeug('treffen_auflisten')['treffen'][0]['id']);
+    }
+
+    public function test_unsichtbares_treffen_laesst_sich_verschieben(): void
+    {
+        Mail::fake();
+        [$treffen, $zugang, $kevin] = $this->treffenMitKunde(freigegeben: false);
+        $neu = now()->addDays(5)->setTime(15, 30);
+
+        $daten = $this->werkzeug('treffen_aendern', [
+            'treffen' => (string) $treffen->id,
+            'beginnt_am' => $neu->format('Y-m-d H:i'),
+            'dauer_minuten' => 45,
+            'besprechungslink' => 'https://meet.google.com/neu-link-abc',
+        ]);
+
+        $this->assertTrue($daten['geaendert']);
+        $treffen->refresh();
+        $this->assertTrue($treffen->beginnt_am->eq($neu));
+        $this->assertSame(45, $treffen->dauer_minuten);
+        $this->assertSame('https://meet.google.com/neu-link-abc', $treffen->url);
+        $this->assertFalse($treffen->kunden_sichtbar);
+
+        defer()->invoke();
+        // Die Crew erfährt es, der Kunde nicht.
+        $this->assertSame(1, $kevin->notifications()->count());
+        $this->assertSame(0, $zugang->notifications()->count());
+        Mail::assertNotSent(Glockenmeldung::class, fn ($mail) => $mail->hasTo('kunde@example.org'));
+    }
+
+    public function test_freigegebenes_treffen_laesst_sich_nicht_verschieben(): void
+    {
+        Mail::fake();
+        [$treffen, $zugang] = $this->treffenMitKunde(freigegeben: true);
+        $vorher = $treffen->beginnt_am->copy();
+
+        foreach ([
+            ['beginnt_am' => now()->addDays(6)->format('Y-m-d H:i')],
+            ['dauer_minuten' => 90],
+            ['titel' => 'Neu', 'beginnt_am' => now()->addDays(6)->format('Y-m-d H:i')],
+        ] as $versuch) {
+            $daten = $this->werkzeug('treffen_aendern', ['treffen' => (string) $treffen->id, ...$versuch], fehlerErwartet: true);
+            $this->assertStringContainsString('freigegeben', $daten['fehler']);
+            $this->assertStringStartsWith('https://intern.nils-digital.de/', $daten['url']);
+        }
+
+        $treffen->refresh();
+        $this->assertTrue($treffen->beginnt_am->eq($vorher));
+        $this->assertSame('Abnahme', $treffen->titel);
+
+        defer()->invoke();
+        $this->assertSame(0, $zugang->notifications()->count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_freigegebenes_treffen_titel_notiz_und_link_gehen_still(): void
+    {
+        Mail::fake();
+        [$treffen, $zugang] = $this->treffenMitKunde(freigegeben: true);
+
+        $this->werkzeug('treffen_aendern', [
+            'treffen' => 'https://intern.nils-digital.de/treffen/'.$treffen->id.'/kalender',
+            'titel' => 'Abnahme Website',
+            'notiz' => 'Agenda folgt',
+            'besprechungslink' => 'https://meet.google.com/xyz-abcd-efg',
+        ]);
+
+        $treffen->refresh();
+        $this->assertSame('Abnahme Website', $treffen->titel);
+        $this->assertSame('https://meet.google.com/xyz-abcd-efg', $treffen->url);
+        $this->assertTrue($treffen->kunden_sichtbar);
+
+        defer()->invoke();
+        $this->assertSame(0, $zugang->notifications()->count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_kunden_sichtbar_laesst_sich_ueber_mcp_nie_setzen(): void
+    {
+        [$treffen, $zugang] = $this->treffenMitKunde(freigegeben: false);
+
+        $this->werkzeug('treffen_aendern', ['treffen' => (string) $treffen->id, 'kunden_sichtbar' => true], fehlerErwartet: true);
+        $this->werkzeug('treffen_aendern', ['treffen' => (string) $treffen->id, 'einladen' => true, 'titel' => 'Neu'], fehlerErwartet: true);
+
+        $this->assertFalse($treffen->fresh()->kunden_sichtbar);
+        $this->assertSame(0, $zugang->notifications()->count());
+    }
+
+    public function test_unsichtbares_treffen_laesst_sich_absagen(): void
+    {
+        Mail::fake();
+        [$treffen, $zugang, $kevin] = $this->treffenMitKunde(freigegeben: false);
+
+        $daten = $this->werkzeug('treffen_absagen', ['treffen' => (string) $treffen->id, 'grund' => 'Nur ein Test']);
+
+        $this->assertTrue($daten['treffen']['abgesagt']);
+        $treffen->refresh();
+        $this->assertTrue($treffen->istAbgesagt());
+        $this->assertStringContainsString('Nur ein Test', $treffen->notiz);
+        $this->assertSame(1, Treffen::count(), 'Absagen, nicht löschen.');
+
+        defer()->invoke();
+        $this->assertSame(1, $kevin->notifications()->count());
+        $this->assertSame(0, $zugang->notifications()->count());
+        Mail::assertNotSent(Glockenmeldung::class, fn ($mail) => $mail->hasTo('kunde@example.org'));
+
+        // Ein zweites Mal gibt es nicht, und ändern auch nicht mehr.
+        $this->werkzeug('treffen_absagen', ['treffen' => (string) $treffen->id], fehlerErwartet: true);
+        $this->werkzeug('treffen_aendern', ['treffen' => (string) $treffen->id, 'titel' => 'Neu'], fehlerErwartet: true);
+    }
+
+    public function test_freigegebenes_treffen_laesst_sich_nicht_absagen(): void
+    {
+        Mail::fake();
+        [$treffen, $zugang] = $this->treffenMitKunde(freigegeben: true);
+
+        $daten = $this->werkzeug('treffen_absagen', ['treffen' => (string) $treffen->id], fehlerErwartet: true);
+
+        $this->assertStringContainsString('Absagen bitte im Deck', $daten['fehler']);
+        $this->assertFalse($treffen->fresh()->istAbgesagt());
+
+        defer()->invoke();
+        $this->assertSame(0, $zugang->notifications()->count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_unbekanntes_oder_fremdes_treffen(): void
+    {
+        $this->werkzeug('treffen_aendern', ['treffen' => '999999', 'titel' => 'Neu'], fehlerErwartet: true);
+        $this->werkzeug('treffen_absagen', ['treffen' => 'Abnahme'], fehlerErwartet: true);
     }
 
     public function test_links_zeigen_auf_die_oeffentliche_adresse_auch_bei_internem_aufruf(): void
