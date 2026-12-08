@@ -149,7 +149,7 @@ class Anfrage
     }
 
     /** Der Slug muss eindeutig sein; zwei "Müller" gibt es schneller als gedacht. */
-    private static function freierSlug(string $name): string
+    public static function freierSlug(string $name): string
     {
         $basis = Str::slug($name, '-', 'de') ?: 'kunde';
         $slug = $basis;

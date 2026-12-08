@@ -112,12 +112,40 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
+| `kunde_anlegen` | `name` (Pflicht), `kuerzel` (2–5 Buchstaben/Ziffern; ohne Angabe ein Vorschlag), `aus_ticket`, `trotzdem_anlegen`, `email`, `telefon`, `website`, `ansprechpartner`, `strasse`, `plz`, `ort`, `ansprache`, `kontakte` (bis 10: `name`, `funktion`, `email`, `telefon`, `hauptkontakt`) | Legt einen Kunden **immer als Interessent** („Am Kai“) an, ohne Zugang. Passt Name oder eine Adresse zu einem bestehenden Kunden, wird nichts angelegt (Fehler mit `treffer`). Siehe unten. |
+| `kunde_aendern` | `kunde` und mindestens eines von `name`, `betreuung` (`interessent`\|`aktiv`\|`ruhend`\|`beendet`), den Stammdaten wie oben, `ansprache`, `kontakte` (dazu `aktiv: false` zum Ausblenden) | Antwort mit `geaendert` und `vorher`. Kontakte werden über die E-Mail (sonst den Namen) erkannt und ergänzt, sonst neu angelegt. **Kontakte mit Kundenzugang, Kürzel, Vertrag, Rechnungsdaten bleiben im Deck.** |
 | `wiedervorlage_setzen` | `ticket` oder `kunde` (eines Pflicht), `datum` (JJJJ-MM-TT, heute oder später), `notiz` (3–255), `link` (http/https) | Legt eine Wiedervorlage an, Quelle `sunny`. Am Ticket gilt dessen Kunde. Keine Meldung, an niemanden. |
 | `wiedervorlage_verschieben` | `id`, `datum` (heute oder später), `notiz` | Nur offene. Altes Datum, neues Datum und Grund kommen mit Datum in den `verlauf`. |
 | `wiedervorlage_erledigen` | `id`, `notiz` | Setzt erledigt (mit Datum und Person), das Ergebnis kommt in den `verlauf`. Sie bleibt in der Historie. Schon erledigte: Fehler. |
 | `zeit_starten` | `ticket` (oder `projekt`, siehe unten), `notiz`, `abrechenbar` (Vorgabe `true`) | Startet die Uhr für Nils, Quelle `sunny`. Das Ticket rutscht wie im Deck auf „In Arbeit“. **Läuft schon eine Uhr, kommt sie als Fehler mit `laufend` zurück**; sie wird nicht gestoppt. |
 | `zeit_stoppen` | `notiz` | Stoppt die eigene laufende Uhr (egal an welchem Ticket) und schreibt die Dauer fest. Die Notiz kommt hinter eine Notiz vom Start. |
 | `zeit_buchen` | `ticket` (oder `projekt`), `datum` (JJJJ-MM-TT, heute bis 90 Tage zurück), `dauer_minuten` (1–720) **oder** `von` und `bis` (HH:MM, am selben Tag), `notiz` (Pflicht), `abrechenbar` | Nachtrag, Quelle `sunny`. Ohne Uhrzeit endet die Buchung heute jetzt, an einem früheren Tag beginnt sie um 9 Uhr. Nichts in der Zukunft. Ändert den Status des Tickets nicht. |
+
+### Kunden und Leads (NID-65)
+
+`kunde_anlegen` legt nur **Interessenten** an. Zum Kunden „An Bord“ wird
+jemand erst mit `kunde_aendern` (`betreuung: aktiv`) oder im Deck. Der Stand
+ist rein intern. Ein Kundenzugang entsteht über Sunny nie, also erfährt
+draußen niemand davon.
+
+- **Dubletten:** Vor dem Anlegen sucht das Werkzeug nach gleichem oder
+  ähnlichem Namen und nach den angegebenen E-Mail-Adressen (am Kunden und an
+  seinen Kontakten). Gibt es Treffer, wird nichts angelegt; Sunny fragt nach
+  und wiederholt nur dann mit `trotzdem_anlegen: true`.
+- **Ansprache:** `ansprache` kommt mit Datum und „Sunny (für Nils)“ unten an
+  die internen Notizen der Kundenakte. Ersetzt wird dort nie etwas.
+- **Kontakte:** Ohne ausdrücklichen Hauptkontakt wird beim Anlegen der erste
+  einer. Wird ein Kontakt Hauptkontakt, verliert der bisherige das Häkchen.
+  Kontakte mit Kundenzugang fasst Sunny nicht an (deren Telefon pflegt der
+  Kunde im Profil); dann wird der ganze Aufruf abgewiesen.
+- **Leads aus Tickets:** `aus_ticket` (z. B. `NID-57`) übernimmt einen Lead,
+  der bisher als Ticket lag. Wie „Als Interessent anlegen“ im Deck: Der
+  Interessent verweist auf das Ticket (`tickets.interessent_id`, in der
+  Kundenakte unter den Anfragen), das Ticket bleibt, wo es ist, und wird
+  nicht geschlossen. Hat das Ticket einen Absender und kommen keine
+  `kontakte` mit, wird der Absender Hauptkontakt. Ein schon übernommenes
+  Ticket wird abgewiesen. Übernommen wird nur auf Zuruf: Sunny schlägt vor,
+  Nils entscheidet.
 
 ### Wiedervorlagen (NID-65)
 

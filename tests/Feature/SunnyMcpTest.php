@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Betreuung;
 use App\Enums\DokumentArt;
 use App\Enums\DokumentStand;
 use App\Enums\MailEreignis;
@@ -13,6 +14,7 @@ use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Customer;
 use App\Models\Dokument;
+use App\Models\Kontakt;
 use App\Models\Postausgang;
 use App\Models\Project;
 use App\Models\Ticket;
@@ -193,7 +195,7 @@ class SunnyMcpTest extends TestCase
         $namen = collect($this->rpc('tools/list')->assertOk()->json('result.tools'))->pluck('name')->sort()->values()->all();
 
         $this->assertSame([
-            'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
+            'kunde_aendern', 'kunde_anlegen', 'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
             'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
             'treffen_anlegen', 'treffen_auflisten', 'uebersicht', 'wiedervorlage_erledigen', 'wiedervorlage_setzen',
             'wiedervorlage_verschieben', 'wiedervorlagen_auflisten', 'zeit_buchen', 'zeit_starten', 'zeit_stoppen',
@@ -1112,5 +1114,164 @@ class SunnyMcpTest extends TestCase
         $daten = $this->werkzeug('uebersicht');
         $this->assertSame(2, $daten['wiedervorlagen_faellig']['anzahl']);
         $this->assertSame([$ueberfaellig->id, $heute->id], array_column($daten['wiedervorlagen_faellig']['eintraege'], 'id'));
+    }
+
+    // --------------------------------------------- Kunden und Leads (NID-65, Schritt 3)
+
+    public function test_kunde_anlegen_legt_interessenten_mit_kontakten_und_ansprache_an(): void
+    {
+        Mail::fake();
+        Carbon::setTestNow('2026-12-08 10:00');
+        [, $zugang] = $this->ticketMitKundenzugang();
+
+        $daten = $this->werkzeug('kunde_anlegen', [
+            'name' => 'Bäckerei Sonnenschein',
+            'ort' => 'Kiel',
+            'website' => 'https://baeckerei-sonnenschein.de',
+            'ansprache' => 'Auf der Messe kennengelernt, will im Januar über einen Onlineshop reden.',
+            'kontakte' => [
+                ['name' => 'Anna Korn', 'funktion' => 'Inhaberin', 'email' => 'anna@example.org'],
+                ['name' => 'Ben Mehl', 'telefon' => '0431 123'],
+            ],
+        ]);
+
+        $this->assertTrue($daten['angelegt']);
+        $this->assertSame('Am Kai', $daten['kunde']['betreuung']);
+        $this->assertSame('BAE', $daten['kunde']['kuerzel']);
+        $this->assertStringStartsWith('https://intern.nils-digital.de/', $daten['kunde']['url']);
+
+        $kunde = Customer::where('name', 'Bäckerei Sonnenschein')->sole();
+        $this->assertSame(Betreuung::Interessent, $kunde->betreuung);
+        $this->assertSame('baeckerei-sonnenschein', $kunde->slug);
+        $this->assertSame('Kiel', $kunde->ort);
+        $this->assertSame('08.12.2026 Ansprache (Sunny (für Nils)): Auf der Messe kennengelernt, will im Januar über einen Onlineshop reden.', $kunde->notizen);
+
+        // Der erste Kontakt wird Hauptkontakt, wenn keiner gesetzt ist.
+        $this->assertSame('Anna Korn', $kunde->hauptkontakt()->name);
+        $this->assertSame(2, $kunde->kontakte()->count());
+
+        // Kein Zugang, keine Meldung, nichts nach draußen.
+        $this->assertSame(0, $kunde->zugaenge()->count());
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+        $this->assertSame(0, Postausgang::count());
+    }
+
+    public function test_kunde_anlegen_meldet_dubletten_statt_doppelt_anzulegen(): void
+    {
+        $alt = Customer::factory()->create(['name' => 'Lerndex GmbH', 'kuerzel' => 'LDX']);
+        $alt->kontakte()->create(['name' => 'Lea Lern', 'email' => 'Lea@Lerndex.de']);
+
+        // Gleicher Name (Teil davon).
+        $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Lerndex'], fehlerErwartet: true);
+        $this->assertSame('LDX', $daten['treffer'][0]['kuerzel']);
+
+        // Andere Firma, aber die Adresse ist schon bekannt.
+        $daten = $this->werkzeug('kunde_anlegen', [
+            'name' => 'Lea Lern Beratung',
+            'kontakte' => [['name' => 'Lea', 'email' => 'lea@lerndex.de']],
+        ], fehlerErwartet: true);
+        $this->assertSame('LDX', $daten['treffer'][0]['kuerzel']);
+        $this->assertSame(1, Customer::count());
+
+        // Nach Rückfrage geht es.
+        $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Lerndex', 'kuerzel' => 'ldx2', 'trotzdem_anlegen' => true]);
+        $this->assertSame('LDX2', $daten['kunde']['kuerzel']);
+
+        // Ein vergebenes Kürzel bleibt vergeben.
+        $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Ganz Neu', 'kuerzel' => 'LDX'], fehlerErwartet: true);
+        $this->assertStringContainsString('schon vergeben', $daten['fehler']);
+
+        // Kein aktiver Kunde über Sunny, und kein Kürzel mit Sonderzeichen.
+        $this->werkzeug('kunde_anlegen', ['name' => 'Ganz Neu', 'kuerzel' => 'G-N'], fehlerErwartet: true);
+        $this->assertSame(2, Customer::count());
+    }
+
+    public function test_kunde_anlegen_uebernimmt_einen_lead_aus_einem_ticket(): void
+    {
+        Mail::fake();
+        $nid = Customer::factory()->create(['name' => 'Nils-Digital', 'kuerzel' => 'NID']);
+        $lead = Ticket::factory()->for(Project::factory()->for($nid, 'customer')->create(['name' => 'Intern']))->create([
+            'titel' => 'Lead: Tischlerei Holm',
+            'absender_name' => 'Hanna Holm',
+            'absender_email' => 'hanna@holm.example',
+        ]);
+
+        $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Tischlerei Holm', 'aus_ticket' => 'NID-'.$lead->nummer]);
+
+        $this->assertSame('NID-'.$lead->nummer, $daten['uebernommen_aus']['ticket']);
+        $kunde = Customer::where('name', 'Tischlerei Holm')->sole();
+        $this->assertSame($kunde->id, $lead->fresh()->interessent_id);
+        // Das Ticket bleibt, wo es ist.
+        $this->assertSame($nid->id, $lead->fresh()->customer_id);
+        // Der Absender wird Hauptkontakt.
+        $this->assertSame('hanna@holm.example', $kunde->hauptkontakt()->email);
+
+        // Ein zweites Mal geht nicht.
+        $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Tischlerei Holm 2', 'aus_ticket' => 'NID-'.$lead->nummer], fehlerErwartet: true);
+        $this->assertStringContainsString('schon übernommen', $daten['fehler']);
+
+        Mail::assertNothingSent();
+    }
+
+    public function test_kunde_aendern_pflegt_stand_stammdaten_kontakte_und_ansprache(): void
+    {
+        Mail::fake();
+        Carbon::setTestNow('2026-12-08 10:00');
+        [, $zugang] = $this->ticketMitKundenzugang('KEF');
+        $kunde = $zugang->customer;
+        $kunde->update(['notizen' => 'Von Hand: zahlt immer pünktlich.', 'telefon' => '040 1', 'betreuung' => Betreuung::Interessent]);
+        $kunde->kontakte()->create(['name' => 'Karl Alt', 'email' => 'karl@kef.example', 'hauptkontakt' => true]);
+
+        $daten = $this->werkzeug('kunde_aendern', [
+            'kunde' => 'KEF',
+            'betreuung' => 'aktiv',
+            'telefon' => '040 2',
+            'ansprache' => 'Angebot angenommen, Start im Februar.',
+            'kontakte' => [
+                ['name' => 'Karl Alt', 'email' => 'KARL@kef.example', 'funktion' => 'Geschäftsführer'],
+                ['name' => 'Kim Neu', 'email' => 'kim@kef.example', 'hauptkontakt' => true],
+            ],
+        ]);
+
+        $this->assertEqualsCanonicalizing(['betreuung', 'telefon'], $daten['geaendert']);
+        $this->assertEquals(['betreuung' => 'Am Kai', 'telefon' => '040 1'], $daten['vorher']);
+        $this->assertSame(['Kim Neu'], $daten['kontakte_angelegt']);
+        $this->assertSame(['Karl Alt'], $daten['kontakte_geaendert']);
+
+        $kunde->refresh();
+        $this->assertSame(Betreuung::Aktiv, $kunde->betreuung);
+        $this->assertSame('040 2', $kunde->telefon);
+        $this->assertSame("Von Hand: zahlt immer pünktlich.\n\n08.12.2026 Ansprache (Sunny (für Nils)): Angebot angenommen, Start im Februar.", $kunde->notizen);
+        $this->assertSame('Geschäftsführer', Kontakt::where('name', 'Karl Alt')->sole()->funktion);
+        // Ein Hauptkontakt je Kunde.
+        $this->assertSame('Kim Neu', $kunde->hauptkontakt()->name);
+        $this->assertSame(1, $kunde->kontakte()->where('hauptkontakt', true)->count());
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+    }
+
+    public function test_kunde_aendern_laesst_kontakte_mit_zugang_kuerzel_und_leere_aufrufe_aus(): void
+    {
+        [, $zugang] = $this->ticketMitKundenzugang('KEF');
+        $kunde = $zugang->customer;
+        $kontakt = $kunde->kontakte()->create(['name' => 'Konto Inhaber', 'email' => 'konto@kef.example', 'telefon' => '1']);
+        $zugang->forceFill(['kontakt_id' => $kontakt->id])->save();
+
+        $daten = $this->werkzeug('kunde_aendern', [
+            'kunde' => 'KEF',
+            'ort' => 'Hamburg',
+            'kontakte' => [['name' => 'Konto Inhaber', 'telefon' => '2']],
+        ], fehlerErwartet: true);
+        $this->assertStringContainsString('Kundenzugang', $daten['fehler']);
+        // Alles oder nichts: auch der Ort bleibt.
+        $this->assertNull($kunde->fresh()->ort);
+        $this->assertSame('1', $kontakt->fresh()->telefon);
+
+        $this->werkzeug('kunde_aendern', ['kunde' => 'KEF'], fehlerErwartet: true);
+        $this->werkzeug('kunde_aendern', ['kunde' => 'KEF', 'kuerzel' => 'NEU'], fehlerErwartet: true);
+        $this->werkzeug('kunde_aendern', ['kunde' => 'KEF', 'betreuung' => 'weg'], fehlerErwartet: true);
+        $this->assertSame('KEF', $kunde->fresh()->kuerzel);
     }
 }
