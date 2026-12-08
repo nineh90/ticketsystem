@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\Quelle;
 use App\Observers\TimeEntryObserver;
+use App\Support\Stellvertretung;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,7 +36,17 @@ class TimeEntry extends Model
             'gestartet_am' => 'datetime',
             'beendet_am' => 'datetime',
             'abrechenbar' => 'boolean',
+            'quelle' => Quelle::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Startet oder bucht Sunny für jemanden, steht das an der Zeit —
+        // dieselbe Regel wie bei Kommentaren und Treffen (Stellvertretung).
+        static::creating(function (TimeEntry $zeit) {
+            $zeit->quelle ??= Stellvertretung::quelle();
+        });
     }
 
     public function ticket(): BelongsTo

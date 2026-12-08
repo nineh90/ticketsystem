@@ -99,6 +99,7 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
 | `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
 | `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit `id`, Kunde, Crew, Link, ob eingeladen |
+| `zeiten_auswerten` | `kunde`, `projekt`, `von`, `bis` (JJJJ-MM-TT; Vorgabe Monatsanfang vor 11 Monaten bis heute) | Gebuchte Zeit gesamt, je Kunde (darin je Projekt) und je Person: Minuten, abrechenbar / nicht abrechenbar, offen zum Abrechnen, abgerechnet; dazu Rechnungen im Zeitraum (Anzahl, Betrag, ohne stornierte) und `euro_je_stunde`. Laufende Uhren zählen nicht mit. |
 
 ### Schreiben
 
@@ -110,6 +111,26 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
+| `zeit_starten` | `ticket` (oder `projekt`, siehe unten), `notiz`, `abrechenbar` (Vorgabe `true`) | Startet die Uhr für Nils, Quelle `sunny`. Das Ticket rutscht wie im Deck auf „In Arbeit“. **Läuft schon eine Uhr, kommt sie als Fehler mit `laufend` zurück**; sie wird nicht gestoppt. |
+| `zeit_stoppen` | `notiz` | Stoppt die eigene laufende Uhr (egal an welchem Ticket) und schreibt die Dauer fest. Die Notiz kommt hinter eine Notiz vom Start. |
+| `zeit_buchen` | `ticket` (oder `projekt`), `datum` (JJJJ-MM-TT, heute bis 90 Tage zurück), `dauer_minuten` (1–720) **oder** `von` und `bis` (HH:MM, am selben Tag), `notiz` (Pflicht), `abrechenbar` | Nachtrag, Quelle `sunny`. Ohne Uhrzeit endet die Buchung heute jetzt, an einem früheren Tag beginnt sie um 9 Uhr. Nichts in der Zukunft. Ändert den Status des Tickets nicht. |
+
+### Zeiterfassung (NID-65)
+
+Zeit hängt im Deck **immer an einem Ticket**, so rechnen Abrechnung,
+Kundenakte und „Zeiten je Kunde“. Nennt Sunny nur ein `projekt`, wird nichts
+gebucht: es kommen die offenen Tickets des Projekts als `kandidaten` zurück,
+und Sunny fragt nach. Pro Person läuft höchstens eine Uhr.
+
+Das Deck kennt keine Stundensätze. `euro_je_stunde` in `zeiten_auswerten`
+ist deshalb ein grober Wert: die Beträge der Rechnungen, die als Dokument in
+der Kundenakte liegen (nach Rechnungsdatum im Zeitraum, ohne stornierte),
+geteilt durch alle gebuchten Stunden im Zeitraum. Eine Rechnung kann Arbeit
+aus einem anderen Monat abdecken; Rechnungen, die nicht im Deck liegen,
+fehlen.
+
+Zeiten von Sunny tragen `quelle = sunny`; in der Zeitentabelle am Ticket
+steht „Sunny (für Nils)“.
 
 ## Harte Grenzen
 

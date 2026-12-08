@@ -5,7 +5,9 @@ namespace App\Mcp;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Customer;
 use App\Models\Ticket;
+use App\Models\TimeEntry;
 use App\Models\Treffen;
+use App\Support\Dauer;
 use App\Support\Messe;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -77,6 +79,27 @@ class Darstellung
             'crew' => $treffen->crew->pluck('name')->values()->all(),
             'besprechungslink' => $treffen->url,
             'url' => Messe::urlIntern($treffen),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function zeit(TimeEntry $zeit): array
+    {
+        $zeit->loadMissing(['user:id,name', 'ticket']);
+
+        return [
+            'id' => $zeit->id,
+            'ticket' => $zeit->ticket?->kennung(),
+            'titel' => $zeit->ticket?->titel,
+            'wer' => $zeit->user?->name,
+            'gestartet_am' => $zeit->gestartet_am->toIso8601String(),
+            'beendet_am' => $zeit->beendet_am?->toIso8601String(),
+            'laeuft' => $zeit->laeuft(),
+            'minuten' => $zeit->bisherigeMinuten(),
+            'dauer' => Dauer::alsStunden($zeit->bisherigeMinuten()),
+            'notiz' => $zeit->beschreibung,
+            'abrechenbar' => $zeit->abrechenbar,
+            'url' => $zeit->ticket?->oeffentlicheAdresse(),
         ];
     }
 

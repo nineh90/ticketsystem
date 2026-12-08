@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DokumentArt;
+use App\Enums\DokumentStand;
 use App\Enums\MailEreignis;
 use App\Enums\Prioritaet;
 use App\Enums\Quelle;
@@ -16,6 +17,7 @@ use App\Models\Postausgang;
 use App\Models\Project;
 use App\Models\Ticket;
 use App\Models\TicketStatus;
+use App\Models\TimeEntry;
 use App\Models\Treffen;
 use App\Models\User;
 use App\Models\Zugangsdaten;
@@ -24,6 +26,7 @@ use App\Support\Stellvertretung;
 use App\Support\Verlaufstext;
 use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -191,7 +194,8 @@ class SunnyMcpTest extends TestCase
         $this->assertSame([
             'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
             'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
-            'treffen_anlegen', 'treffen_auflisten', 'uebersicht',
+            'treffen_anlegen', 'treffen_auflisten', 'uebersicht', 'zeit_buchen', 'zeit_starten', 'zeit_stoppen',
+            'zeiten_auswerten',
         ], $namen);
 
         // Und keines, das nach außen geht, den Tresor öffnet oder löscht.
@@ -699,5 +703,227 @@ class SunnyMcpTest extends TestCase
         $daten = json_decode($antwort->json('result.content.0.text'), true);
         $this->assertStringStartsWith('https://intern.nils-digital.de/', $daten['kunden'][0]['url']);
         $this->assertStringNotContainsString('ticketsystem/', $antwort->getContent());
+    }
+    // --------------------------------------------------- Zeiterfassung (NID-65)
+
+    /**
+     * Ein Ticket, dessen Kunde einen Zugang mit bestätigter Mail hat — damit
+     * jede versehentliche Kundenmeldung auffiele.
+     *
+     * @return array{0: Ticket, 1: User}
+     */
+    private function ticketMitKundenzugang(string $kuerzel = 'LDX'): array
+    {
+        $kunde = Customer::factory()->create(['kuerzel' => $kuerzel, 'name' => 'Kunde '.$kuerzel]);
+        $ticket = Ticket::factory()->for(Project::factory()->for($kunde, 'customer')->create(['kunden_sichtbar' => true, 'name' => 'Website '.$kuerzel]))->create();
+
+        return [$ticket, $this->kundenzugang($kunde)];
+    }
+
+    private function assertKundeHatNichtsErfahren(User $zugang): void
+    {
+        defer()->invoke();
+
+        $this->assertSame(0, $zugang->notifications()->count());
+        $this->assertSame(0, Postausgang::where('user_id', $zugang->id)->count());
+        Mail::assertNotSent(Glockenmeldung::class, fn ($mail) => $mail->hasTo('kunde@example.org'));
+    }
+
+    public function test_zeit_starten_traegt_quelle_sunny_und_schiebt_auf_in_arbeit(): void
+    {
+        Mail::fake();
+        $this->stadium('backlog', ['sortierung' => 1]);
+        $inArbeit = $this->stadium(TicketStatus::IN_ARBEIT, ['name' => 'In Arbeit', 'sortierung' => 2]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+
+        $daten = $this->werkzeug('zeit_starten', ['ticket' => 'LDX-'.$ticket->nummer, 'notiz' => 'Menü umbauen']);
+
+        $this->assertTrue($daten['gestartet']);
+        $this->assertTrue($daten['zeit']['laeuft']);
+        $this->assertSame('Menü umbauen', $daten['zeit']['notiz']);
+        $this->assertTrue($daten['status_geaendert']);
+        $this->assertSame('In Arbeit', $daten['ticket']['status']);
+
+        $zeit = TimeEntry::sole();
+        $this->assertSame(Quelle::Sunny, $zeit->quelle);
+        $this->assertTrue($zeit->user->is($this->nils));
+        $this->assertSame($inArbeit->id, $ticket->fresh()->ticket_status_id);
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+    }
+
+    public function test_zeit_starten_meldet_eine_laufende_uhr_statt_sie_zu_stoppen(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        [$anderes] = $this->ticketMitKundenzugang('ABC');
+
+        $laufend = TimeEntry::factory()->for($ticket)->for($this->nils)->create([
+            'gestartet_am' => now()->subMinutes(40), 'beendet_am' => null, 'minuten' => 0,
+        ]);
+
+        $daten = $this->werkzeug('zeit_starten', ['ticket' => 'ABC-'.$anderes->nummer], fehlerErwartet: true);
+
+        $this->assertStringContainsString('läuft schon eine Uhr', $daten['fehler']);
+        $this->assertSame('LDX-'.$ticket->nummer, $daten['laufend']['ticket']);
+        $this->assertSame(40, $daten['laufend']['minuten']);
+        $this->assertTrue($laufend->fresh()->laeuft());
+        $this->assertSame(1, TimeEntry::count());
+    }
+
+    public function test_zeit_mit_projekt_statt_ticket_liefert_die_offenen_tickets(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        Ticket::factory()->for($ticket->project)->create(['titel' => 'Zweites']);
+
+        $daten = $this->werkzeug('zeit_starten', ['projekt' => 'Website LDX'], fehlerErwartet: true);
+        $this->assertStringContainsString('immer an einem Ticket', $daten['fehler']);
+        $this->assertCount(2, $daten['kandidaten']);
+        $this->assertArrayHasKey('kennung', $daten['kandidaten'][0]);
+
+        $this->werkzeug('zeit_buchen', ['projekt' => 'Website LDX', 'datum' => today()->toDateString(), 'dauer_minuten' => 30, 'notiz' => 'Telefonat'], fehlerErwartet: true);
+
+        $this->werkzeug('zeit_starten', [], fehlerErwartet: true);
+        $this->assertSame(0, TimeEntry::count());
+    }
+
+    public function test_zeit_stoppen_schreibt_die_dauer_fest_und_ergaenzt_die_notiz(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+
+        $this->werkzeug('zeit_stoppen', fehlerErwartet: true);
+
+        TimeEntry::factory()->for($ticket)->for($this->nils)->create([
+            'gestartet_am' => now()->subMinutes(75), 'beendet_am' => null, 'minuten' => 0, 'beschreibung' => 'Menü',
+        ]);
+
+        $daten = $this->werkzeug('zeit_stoppen', ['notiz' => 'fertig, Footer auch']);
+
+        $this->assertTrue($daten['gestoppt']);
+        $this->assertFalse($daten['zeit']['laeuft']);
+        $this->assertSame(75, $daten['zeit']['minuten']);
+        $this->assertSame('1:15 h', $daten['zeit']['dauer']);
+        $this->assertSame('Menü – fertig, Footer auch', TimeEntry::sole()->beschreibung);
+        $this->assertNull($this->nils->laufendeZeit());
+    }
+
+    public function test_zeit_stoppen_stoppt_nur_die_eigene_uhr(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        $kevin = User::factory()->create(['rolle' => Rolle::Mitarbeiter, 'aktiv' => true]);
+        $seine = TimeEntry::factory()->for($ticket)->for($kevin)->create(['beendet_am' => null, 'minuten' => 0]);
+
+        $this->werkzeug('zeit_stoppen', fehlerErwartet: true);
+        $this->assertTrue($seine->fresh()->laeuft());
+    }
+
+    public function test_zeit_buchen_traegt_nach_ohne_den_status_zu_aendern(): void
+    {
+        Mail::fake();
+        $this->travelTo(Carbon::parse('2026-12-08 15:30', 'Europe/Berlin'));
+        $backlog = $this->stadium('backlog', ['sortierung' => 1]);
+        $this->stadium(TicketStatus::IN_ARBEIT, ['name' => 'In Arbeit', 'sortierung' => 2]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->update(['ticket_status_id' => $backlog->id]);
+
+        // Dauer an einem früheren Tag: ab 9 Uhr.
+        $daten = $this->werkzeug('zeit_buchen', ['ticket' => 'LDX-'.$ticket->nummer, 'datum' => '2026-12-07', 'dauer_minuten' => 120, 'notiz' => 'Konzept', 'abrechenbar' => false]);
+        $this->assertTrue($daten['gebucht']);
+        $this->assertSame('2026-12-07T09:00:00+01:00', $daten['zeit']['gestartet_am']);
+        $this->assertSame(120, $daten['zeit']['minuten']);
+        $this->assertFalse($daten['zeit']['abrechenbar']);
+
+        // Von–bis.
+        $daten = $this->werkzeug('zeit_buchen', ['ticket' => 'LDX-'.$ticket->nummer, 'datum' => '2026-12-05', 'von' => '13:15', 'bis' => '14:00', 'notiz' => 'Telefonat']);
+        $this->assertSame(45, $daten['zeit']['minuten']);
+
+        // Dauer heute: endet jetzt.
+        $daten = $this->werkzeug('zeit_buchen', ['ticket' => 'LDX-'.$ticket->nummer, 'datum' => '2026-12-08', 'dauer_minuten' => 30, 'notiz' => 'Mails']);
+        $this->assertSame('2026-12-08T15:00:00+01:00', $daten['zeit']['gestartet_am']);
+
+        $this->assertSame(3, TimeEntry::where('quelle', Quelle::Sunny->value)->count());
+        $this->assertSame(195, (int) TimeEntry::sum('minuten'));
+        $this->assertSame($backlog->id, $ticket->fresh()->ticket_status_id);
+        $this->assertKundeHatNichtsErfahren($zugang);
+    }
+
+    public function test_zeit_buchen_prueft_streng(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 15:30', 'Europe/Berlin'));
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        $basis = ['ticket' => 'LDX-'.$ticket->nummer, 'notiz' => 'Arbeit'];
+
+        $falsch = [
+            ['datum' => '2026-12-09', 'dauer_minuten' => 30],                       // Zukunft
+            ['datum' => '2026-08-01', 'dauer_minuten' => 30],                       // zu weit zurück
+            ['datum' => '08.12.2026', 'dauer_minuten' => 30],                       // Form
+            ['datum' => '2026-12-07'],                                              // weder Dauer noch von/bis
+            ['datum' => '2026-12-07', 'von' => '10:00'],                            // von ohne bis
+            ['datum' => '2026-12-07', 'von' => '10:00', 'bis' => '09:00'],          // bis vor von
+            ['datum' => '2026-12-07', 'dauer_minuten' => 30, 'bis' => '11:00', 'von' => '10:00'], // beides
+            ['datum' => '2026-12-07', 'dauer_minuten' => 0],
+            ['datum' => '2026-12-07', 'dauer_minuten' => 721],
+            ['datum' => '2026-12-08', 'von' => '15:00', 'bis' => '17:00'],          // endet in der Zukunft
+        ];
+
+        foreach ($falsch as $angaben) {
+            $this->werkzeug('zeit_buchen', [...$basis, ...$angaben], fehlerErwartet: true);
+        }
+
+        $this->werkzeug('zeit_buchen', ['ticket' => 'LDX-'.$ticket->nummer, 'datum' => '2026-12-07', 'dauer_minuten' => 30], fehlerErwartet: true);
+        $this->assertSame(0, TimeEntry::count());
+    }
+
+    public function test_zeiten_auswerten_summiert_je_kunde_und_projekt_mit_rechnungen(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 15:30', 'Europe/Berlin'));
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ldx] = $this->ticketMitKundenzugang('LDX');
+        [$abc] = $this->ticketMitKundenzugang('ABC');
+        $ldxApp = Ticket::factory()->for(Project::factory()->for($ldx->customer, 'customer')->create(['name' => 'App']))->create();
+
+        $buchen = fn (Ticket $t, int $min, array $mehr = []) => TimeEntry::factory()->for($t)->for($this->nils)->create([
+            'gestartet_am' => now()->subDays(3), 'beendet_am' => now()->subDays(3)->addMinutes($min), 'minuten' => $min, ...$mehr,
+        ]);
+
+        $buchen($ldx, 120);
+        $buchen($ldx, 60, ['abrechenbar' => false]);
+        $buchen($ldxApp, 60);
+        $buchen($abc, 30);
+        $buchen($ldx, 600, ['gestartet_am' => now()->subYears(2), 'beendet_am' => now()->subYears(2)->addHours(10)]); // außerhalb
+        TimeEntry::factory()->for($ldx)->for($this->nils)->create(['gestartet_am' => now()->subHour(), 'beendet_am' => null, 'minuten' => 0]);
+
+        Dokument::factory()->for($ldx->customer, 'customer')->create(['art' => DokumentArt::Rechnung, 'betrag' => 400, 'datum' => now()->subMonth(), 'project_id' => $ldx->project_id]);
+        Dokument::factory()->for($ldx->customer, 'customer')->create(['art' => DokumentArt::Rechnung, 'betrag' => 999, 'datum' => now()->subMonth(), 'stand' => DokumentStand::Storniert]);
+
+        $daten = $this->werkzeug('zeiten_auswerten');
+
+        $this->assertSame(270, $daten['gesamt']['minuten']);
+        $this->assertSame(1, $daten['laufende_uhren_nicht_mitgezaehlt']);
+        $this->assertSame(['Kunde LDX', 'Kunde ABC'], array_column($daten['je_kunde'], 'kunde'));
+
+        $ldxZeile = $daten['je_kunde'][0];
+        $this->assertSame(240, $ldxZeile['minuten']);
+        $this->assertSame('4:00 h', $ldxZeile['stunden']);
+        $this->assertSame(60, $ldxZeile['nicht_abrechenbar_minuten']);
+        $this->assertSame(180, $ldxZeile['offen_zum_abrechnen_minuten']);
+        $this->assertEquals(400, $ldxZeile['rechnungsbetrag']);
+        $this->assertEquals(100, $ldxZeile['euro_je_stunde']);
+        $this->assertSame(['Website LDX', 'App'], array_column($ldxZeile['projekte'], 'projekt'));
+        $this->assertEqualsWithDelta(400 / 3, $ldxZeile['projekte'][0]['euro_je_stunde'], 0.01);
+        $this->assertSame([['wer' => 'Nils', 'minuten' => 270, 'stunden' => '4:30 h']], $daten['je_person']);
+
+        $daten = $this->werkzeug('zeiten_auswerten', ['kunde' => 'ABC']);
+        $this->assertSame(30, $daten['gesamt']['minuten']);
+        $this->assertNull($daten['gesamt']['euro_je_stunde']);
+
+        $daten = $this->werkzeug('zeiten_auswerten', ['projekt' => 'App', 'von' => '2026-12-01', 'bis' => '2026-12-31']);
+        $this->assertSame(60, $daten['gesamt']['minuten']);
+
+        $this->werkzeug('zeiten_auswerten', ['von' => '2026-12-08', 'bis' => '2026-12-01'], fehlerErwartet: true);
     }
 }

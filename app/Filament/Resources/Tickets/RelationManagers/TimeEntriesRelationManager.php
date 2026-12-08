@@ -7,6 +7,7 @@ use App\Models\Ticket;
 use App\Models\TimeEntry;
 use App\Support\Dauer;
 use App\Support\LaufendeZeiten;
+use App\Support\Stellvertretung;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -125,7 +126,10 @@ class TimeEntriesRelationManager extends RelationManager
             })
             ->columns([
                 TextColumn::make('user.name')
-                    ->label('Wer'),
+                    ->label('Wer')
+                    // Von Sunny gestartet oder nachgetragen: "Sunny (für
+                    // Nils)", wie im Gespräch (NID-65).
+                    ->formatStateUsing(fn (?string $state, TimeEntry $record) => $record->quelle === null ? $state : Stellvertretung::anzeige($record->quelle, $state)),
 
                 TextColumn::make('gestartet_am')
                     ->label('Von')

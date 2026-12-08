@@ -144,6 +144,8 @@ abstract class Werkzeug extends Tool
         'required' => ':attribute fehlt.',
         'required_without' => 'Bitte :attribute oder :values angeben.',
         'required_without_all' => 'Bitte mindestens eines angeben: :values.',
+        'required_with' => ':attribute fehlt (gehört zu :values).',
+        'prohibits' => ':attribute geht nicht zusammen mit :other.',
         'string' => ':attribute muss Text sein.',
         'integer' => ':attribute muss eine ganze Zahl sein.',
         'boolean' => ':attribute muss true oder false sein.',
