@@ -15,6 +15,7 @@ use Filament\Actions\ViewAction;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -188,6 +189,13 @@ class TicketsTable
                         'ruhend' => $query->ruhend(),
                         default => $query,
                     }),
+
+                // Archivierte Tickets stehen sonst nirgends (globaler Scope
+                // am Ticket). Hier, und nur hier, holt man sie wieder vor.
+                Filter::make('archiv')
+                    ->label('Nur archivierte')
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->nurArchiviert()),
 
                 // "Nur meine", "Nur offene", "Überfällig" und "Unzugewiesen"
                 // standen hier einmal als Schalter. Sie sind jetzt Reiter über

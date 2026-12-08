@@ -9,6 +9,7 @@ use App\Enums\MailEreignis;
 use App\Enums\Prioritaet;
 use App\Enums\Quelle;
 use App\Enums\Rolle;
+use App\Livewire\Ticketverlauf;
 use App\Mail\Glockenmeldung;
 use App\Models\Attachment;
 use App\Models\Comment;
@@ -30,8 +31,11 @@ use App\Support\Verlaufstext;
 use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -195,8 +199,9 @@ class SunnyMcpTest extends TestCase
         $namen = collect($this->rpc('tools/list')->assertOk()->json('result.tools'))->pluck('name')->sort()->values()->all();
 
         $this->assertSame([
+            'angebot_anzeigen', 'angebote_auflisten', 'anhang_hochladen', 'antwort_entwerfen',
             'kunde_aendern', 'kunde_anlegen', 'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
-            'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
+            'ticket_anzeigen', 'ticket_archivieren', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
             'treffen_anlegen', 'treffen_auflisten', 'uebersicht', 'wiedervorlage_erledigen', 'wiedervorlage_setzen',
             'wiedervorlage_verschieben', 'wiedervorlagen_auflisten', 'zeit_buchen', 'zeit_starten', 'zeit_stoppen',
             'zeiten_auswerten',
@@ -1207,6 +1212,11 @@ class SunnyMcpTest extends TestCase
         // Der Absender wird Hauptkontakt.
         $this->assertSame('hanna@holm.example', $kunde->hauptkontakt()->email);
 
+        // Auch archiviert bleibt der Verweis in der Kundenakte.
+        $this->werkzeug('ticket_archivieren', ['ticket' => 'NID-'.$lead->nummer, 'grund' => 'Übernommen als Interessent']);
+        $this->assertSame([$lead->id], $kunde->anfragen()->pluck('id')->all());
+        Ticket::mitArchiv()->find($lead->id)->zurueckholen();
+
         // Ein zweites Mal geht nicht.
         $daten = $this->werkzeug('kunde_anlegen', ['name' => 'Tischlerei Holm 2', 'aus_ticket' => 'NID-'.$lead->nummer], fehlerErwartet: true);
         $this->assertStringContainsString('schon übernommen', $daten['fehler']);
@@ -1349,5 +1359,230 @@ class SunnyMcpTest extends TestCase
 
         $this->assertKundeHatNichtsErfahren($zugang);
         Mail::assertNothingSent();
+    }
+
+    // ------------------------------------------- Anhänge (NID-65, Schritt 5)
+
+    private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+    public function test_anhang_hochladen_haengt_die_datei_an_eine_interne_notiz(): void
+    {
+        Mail::fake();
+        Storage::fake('local');
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->update(['quelle' => Quelle::Kunde]); // sieht der Kunde
+
+        $daten = $this->werkzeug('anhang_hochladen', [
+            'ticket' => 'LDX-'.$ticket->nummer,
+            'dateiname' => '../../Screenshot Startseite.jpg',
+            'inhalt_base64' => 'data:image/png;base64,'.self::PNG,
+            'notiz' => 'So sieht es beim Kunden aus.',
+        ]);
+
+        $this->assertTrue($daten['hochgeladen']);
+        $this->assertFalse($daten['anhang']['kunde_sieht_es']);
+        // Die Endung richtet sich nach dem Inhalt, der Name wird entschärft.
+        $this->assertSame('Screenshot-Startseite.png', $daten['anhang']['dateiname']);
+        $this->assertSame('image/png', $daten['anhang']['typ']);
+
+        $anhang = Attachment::sole();
+        $this->assertNotNull($anhang->comment_id);
+        $this->assertTrue($anhang->comment->ist_intern);
+        $this->assertSame(Quelle::Sunny, $anhang->comment->quelle);
+        $this->assertStringContainsString('So sieht es beim Kunden aus.', $anhang->comment->body);
+        Storage::disk('local')->assertExists($anhang->pfad);
+        $this->assertStringStartsWith('anhaenge/'.$ticket->id.'/', $anhang->pfad);
+
+        // Für den Kunden gibt es die Datei nicht.
+        $this->assertSame(0, Attachment::query()->fuerKunden()->count());
+        $this->assertFalse($zugang->can('view', $anhang));
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+    }
+
+    public function test_anhang_hochladen_prueft_typ_groesse_und_adresse(): void
+    {
+        Storage::fake('local');
+        [$ticket] = $this->ticketMitKundenzugang();
+        $t = 'LDX-'.$ticket->nummer;
+
+        // Falscher Typ, auch mit passendem Namen.
+        $daten = $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'bild.png', 'inhalt_base64' => base64_encode('<?php echo 1;')], fehlerErwartet: true);
+        $this->assertStringContainsString('Dateityp', $daten['fehler']);
+
+        // Kaputtes base64, beides zugleich, keines.
+        $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'a.png', 'inhalt_base64' => '###'], fehlerErwartet: true);
+        $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'a.png', 'inhalt_base64' => self::PNG, 'url' => 'https://example.org/a.png'], fehlerErwartet: true);
+        $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'a.png'], fehlerErwartet: true);
+
+        // Zu groß (die Grenze ist einstellbar, Vorgabe 10 MB).
+        config(['ticketsystem.sunny_anhang_max_bytes' => 1024 * 1024]);
+        $gross = base64_encode("%PDF-1.4\n".str_repeat('x', 1024 * 1024 + 10));
+        $daten = $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'gross.pdf', 'inhalt_base64' => $gross], fehlerErwartet: true);
+        $this->assertStringContainsString('zu groß', $daten['fehler']);
+
+        // Keine internen Adressen, kein http, keine Ports.
+        foreach (['https://127.0.0.1/a.png', 'https://10.0.0.5/a.png', 'https://192.168.1.1/a.png', 'https://169.254.169.254/latest', 'https://[::1]/a.png', 'http://example.org/a.png', 'https://example.org:8443/a.png'] as $url) {
+            $this->werkzeug('anhang_hochladen', ['ticket' => $t, 'dateiname' => 'a.png', 'url' => $url], fehlerErwartet: true);
+        }
+
+        $this->assertSame(0, Attachment::count());
+        $this->assertSame(0, Comment::count());
+    }
+
+    public function test_anhang_hochladen_laedt_von_einer_oeffentlichen_adresse(): void
+    {
+        Storage::fake('local');
+        [$ticket] = $this->ticketMitKundenzugang();
+
+        Http::fake([
+            'https://93.184.215.14/rechnung' => Http::response("%PDF-1.4\n%âãÏÓ\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF", 200),
+            'https://93.184.215.14/weiter' => Http::response('', 302, ['Location' => 'https://127.0.0.1/']),
+        ]);
+
+        $daten = $this->werkzeug('anhang_hochladen', ['ticket' => 'LDX-'.$ticket->nummer, 'dateiname' => 'Angebot', 'url' => 'https://93.184.215.14/rechnung']);
+        $this->assertSame('application/pdf', $daten['anhang']['typ']);
+        $this->assertSame('Angebot.pdf', $daten['anhang']['dateiname']);
+
+        // Weiterleitungen werden nicht verfolgt.
+        $daten = $this->werkzeug('anhang_hochladen', ['ticket' => 'LDX-'.$ticket->nummer, 'dateiname' => 'x', 'url' => 'https://93.184.215.14/weiter'], fehlerErwartet: true);
+        $this->assertStringContainsString('leitet weiter', $daten['fehler']);
+        $this->assertSame(1, Attachment::count());
+    }
+
+    // ------------------------------------------- Angebote (NID-65, Schritt 6)
+
+    public function test_angebote_lassen_sich_nur_lesen(): void
+    {
+        Mail::fake();
+        Carbon::setTestNow('2026-12-08 10:00');
+        $kunde = Customer::factory()->create(['name' => 'Kein Einzelfall', 'kuerzel' => 'KEF']);
+        $zugang = $this->kundenzugang($kunde);
+        $offen = Dokument::factory()->for($kunde, 'customer')->create([
+            'art' => DokumentArt::Angebot, 'titel' => 'Förderantrag', 'nummer' => 'AN-269', 'betrag' => 1190,
+            'faellig_am' => '2026-12-20', 'notiz' => 'Wartet auf Bescheid.',
+        ]);
+        Dokument::factory()->for($kunde, 'customer')->create(['art' => DokumentArt::Angebot, 'titel' => 'Alt', 'nummer' => 'AN-100', 'stand' => DokumentStand::Abgelehnt]);
+        Dokument::factory()->for($kunde, 'customer')->create(['art' => DokumentArt::Rechnung, 'titel' => 'Keine', 'nummer' => 'RE-1']);
+        Wiedervorlage::factory()->create(['customer_id' => $kunde->id, 'datum' => '2026-12-10', 'notiz' => 'AN-269 nachfragen']);
+
+        $daten = $this->werkzeug('angebote_auflisten');
+        $this->assertSame(['AN-269'], array_column($daten['angebote'], 'nummer'));
+        $this->assertSame('1.190,00 €', $daten['angebote'][0]['betrag']);
+        $this->assertSame('2026-12-20', $daten['angebote'][0]['gueltig_bis']);
+        $this->assertFalse($daten['angebote'][0]['beim_kunden_sichtbar']);
+
+        $daten = $this->werkzeug('angebote_auflisten', ['stand' => 'alle', 'kunde' => 'KEF']);
+        $this->assertEqualsCanonicalizing(['AN-269', 'AN-100'], array_column($daten['angebote'], 'nummer'));
+
+        $daten = $this->werkzeug('angebot_anzeigen', ['angebot' => 'an-269']);
+        $this->assertSame('Wartet auf Bescheid.', $daten['angebot']['notiz']);
+        $this->assertSame(['AN-269 nachfragen'], array_column($daten['wiedervorlagen'], 'notiz'));
+        $this->assertSame($offen->id, $this->werkzeug('angebot_anzeigen', ['angebot' => (string) $offen->id])['angebot']['id']);
+
+        // Eine Rechnung ist kein Angebot.
+        $this->werkzeug('angebot_anzeigen', ['angebot' => 'RE-1'], fehlerErwartet: true);
+
+        // Nichts geändert, nichts freigegeben, niemand benachrichtigt.
+        $this->assertFalse($offen->fresh()->kunden_sichtbar);
+        $this->assertSame(DokumentStand::Offen, $offen->fresh()->stand);
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+    }
+
+    // --------------------------------------- Archivieren (NID-65, Schritt 7)
+
+    public function test_ticket_archivieren_nimmt_es_aus_allen_listen_ohne_kundenmeldung(): void
+    {
+        Mail::fake();
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+
+        $daten = $this->werkzeug('ticket_archivieren', ['ticket' => 'LDX-'.$ticket->nummer, 'grund' => 'Doppelt angelegt']);
+        $this->assertTrue($daten['archiviert']);
+
+        $ticket = Ticket::mitArchiv()->find($ticket->id);
+        $this->assertTrue($ticket->istArchiviert());
+        $this->assertSame('Doppelt angelegt', $ticket->archiv_grund);
+        $this->assertSame($this->nils->id, $ticket->archiviert_von);
+        $eintrag = $ticket->activities()->latest('id')->first();
+        $this->assertSame('Sunny (für Nils)', Verlaufstext::wer($eintrag));
+
+        // Weg aus Suche, Übersicht und für den Kunden; ein zweites Mal geht nicht.
+        $this->assertSame(0, Ticket::count());
+        $this->assertSame([], $this->werkzeug('tickets_suchen', ['zustand' => 'alle'])['tickets']);
+        $this->werkzeug('ticket_anzeigen', ['ticket' => 'LDX-'.$ticket->nummer], fehlerErwartet: true);
+        $daten = $this->werkzeug('ticket_archivieren', ['ticket' => 'LDX-'.$ticket->nummer, 'grund' => 'Nochmal'], fehlerErwartet: true);
+        $this->assertStringContainsString('schon archiviert', $daten['fehler']);
+        $this->assertFalse($zugang->can('view', $ticket));
+
+        // Kommentare und Zeiten bleiben am Ticket.
+        $this->assertNotNull(Comment::factory()->create(['ticket_id' => $ticket->id])->ticket);
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+    }
+
+    public function test_tickets_die_der_kunde_sieht_archiviert_sunny_nicht(): void
+    {
+        [$ticket] = $this->ticketMitKundenzugang();
+        $ticket->update(['quelle' => Quelle::Kunde]);
+
+        $daten = $this->werkzeug('ticket_archivieren', ['ticket' => 'LDX-'.$ticket->nummer, 'grund' => 'Erledigt'], fehlerErwartet: true);
+        $this->assertStringContainsString('Kundenbereich', $daten['fehler']);
+        $this->assertFalse($ticket->fresh()->istArchiviert());
+        $this->werkzeug('ticket_archivieren', ['ticket' => 'LDX-'.$ticket->nummer], fehlerErwartet: true);
+    }
+
+    // ------------------------------- Antwort-Entwürfe (NID-65, Schritt 8)
+
+    public function test_antwort_entwerfen_landet_erst_nach_der_freigabe_beim_kunden(): void
+    {
+        Mail::fake();
+        $warten = $this->stadium('warten', ['name' => 'Warten auf Kunde', 'wartet_auf_kunde' => true]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->update(['quelle' => Quelle::Kunde, 'ticket_status_id' => $warten->id]);
+
+        $daten = $this->werkzeug('antwort_entwerfen', ['ticket' => 'LDX-'.$ticket->nummer, 'text' => 'Hallo, das Formular geht wieder.']);
+        $this->assertTrue($daten['wartet_auf_freigabe']);
+        $this->assertFalse($daten['kunde_sieht_es']);
+
+        $entwurf = Comment::sole();
+        $this->assertTrue($entwurf->istEntwurf());
+        $this->assertTrue($entwurf->ist_intern);
+        $this->assertSame(Quelle::Sunny, $entwurf->quelle);
+        $this->assertSame(0, $ticket->comments()->fuerKunden()->count());
+
+        // Der Kunde erfährt nichts, Nils bekommt die Glocke.
+        $this->assertKundeHatNichtsErfahren($zugang);
+        $this->assertSame(1, $this->nils->notifications()->count());
+        $this->assertStringContainsString('wartet auf Freigabe', $this->nils->notifications()->first()->data['title']);
+
+        // In der Übersicht und am Ticket als Entwurf.
+        $this->assertSame([$entwurf->id], array_column($this->werkzeug('uebersicht')['entwuerfe_warten'], 'entwurf_id'));
+        $this->assertSame('Entwurf für den Kunden, wartet auf Freigabe', $this->werkzeug('ticket_anzeigen', ['ticket' => 'LDX-'.$ticket->nummer])['kommentare'][0]['sichtbarkeit']);
+
+        // Sichtbarkeit lässt sich nicht mitschicken.
+        foreach (['intern' => false, 'kunden_sichtbar' => true, 'freigeben' => true] as $feld => $wert) {
+            $this->werkzeug('antwort_entwerfen', ['ticket' => 'LDX-'.$ticket->nummer, 'text' => 'Hallo', $feld => $wert], fehlerErwartet: true);
+        }
+        $this->assertSame(1, Comment::count());
+
+        // Erst die Freigabe im Deck macht ihn sichtbar und meldet ihn.
+        Stellvertretung::beenden();
+        Livewire::actingAs($this->nils)
+            ->test(Ticketverlauf::class, ['ticket' => $ticket])
+            ->assertSee('wartet auf Freigabe')
+            ->call('freigeben', $entwurf->id)
+            ->assertHasNoErrors();
+
+        $entwurf->refresh();
+        $this->assertFalse($entwurf->istEntwurf());
+        $this->assertFalse($entwurf->ist_intern);
+        $this->assertSame($this->nils->id, $entwurf->freigegeben_von);
+        $this->assertSame(1, $ticket->comments()->fuerKunden()->count());
+        defer()->invoke();
+        $this->assertSame(1, $zugang->notifications()->count());
     }
 }

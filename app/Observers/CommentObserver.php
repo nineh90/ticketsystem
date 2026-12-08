@@ -58,6 +58,16 @@ class CommentObserver
         // Kundenzugang nicht einmal in Form einer Benachrichtigung erreichen,
         // denn deren Text ist ein Auszug daraus. Gemeldet wird er trotzdem —
         // nur eben nach innen.
+        // Ein Entwurf für den Kunden (NID-65): intern, bis er freigegeben
+        // ist. Gemeldet wird er dem, der ihn freigeben muss — dem Autor, für
+        // den Sunny ihn geschrieben hat. Die übliche Notiz-Meldung ginge an
+        // alle außer ihm.
+        if ($comment->istEntwurf()) {
+            $this->entwurfMelden($comment, $auszug);
+
+            return;
+        }
+
         if ($comment->ist_intern) {
             $this->imTeamMelden($comment, $auszug);
 
@@ -86,6 +96,24 @@ class CommentObserver
             return;
         }
 
+        $this->kundenMelden($comment, $auszug);
+    }
+
+    /**
+     * Dem Kunden eine neue Antwort melden. Auch der Weg für einen Entwurf,
+     * wenn er freigegeben wird (Comment::freigeben).
+     */
+    public function kundenMelden(Comment $comment, ?string $auszug = null): void
+    {
+        $comment->loadMissing(['ticket.project', 'ticket.customer']);
+        $ticket = $comment->ticket;
+
+        if ($ticket === null || $comment->ist_intern || $comment->istEntwurf()) {
+            return;
+        }
+
+        $auszug ??= str($comment->body)->stripTags()->squish()->limit(self::AUSZUG_ZEICHEN)->toString() ?: 'Datei angehängt';
+
         Benachrichtigung::nachAussen(
             $ticket,
             Notification::make()
@@ -97,6 +125,29 @@ class CommentObserver
                     Benachrichtigung::knopf('Ansehen', Benachrichtigung::urlKunde($ticket)),
                 ]),
             MailEreignis::AntwortAnKunde,
+        );
+    }
+
+    private function entwurfMelden(Comment $comment, string $auszug): void
+    {
+        $ticket = $comment->ticket;
+        $autor = $comment->autor;
+
+        if ($autor === null || ! $autor->aktiv) {
+            return;
+        }
+
+        Benachrichtigung::an(
+            collect([$autor]),
+            Notification::make()
+                ->title('Antwort-Entwurf zu '.$ticket->kennung().' wartet auf Freigabe')
+                ->body($auszug)
+                ->icon('heroicon-o-pencil-square')
+                ->color('warning')
+                ->actions([Benachrichtigung::knopf('Ansehen und freigeben', Benachrichtigung::urlIntern($ticket))]),
+            Herkunft::ticket($ticket),
+            $ticket->customer,
+            MailEreignis::Kommentar,
         );
     }
 

@@ -62,12 +62,18 @@ class Comment extends Model
             'ist_intern' => 'boolean',
             'beantwortet_at' => 'datetime',
             'quelle' => Quelle::class,
+            // Entwurf einer Antwort an den Kunden (NID-65). Nicht fillable:
+            // gesetzt wird es nur über alsEntwurf() und freigeben().
+            'wartet_auf_freigabe' => 'boolean',
+            'freigegeben_at' => 'datetime',
         ];
     }
 
     public function ticket(): BelongsTo
     {
-        return $this->belongsTo(Ticket::class);
+        // Auch wenn das Ticket archiviert ist: der Kommentar, die Datei oder
+        // die Buchung gehört weiter dazu (Sichtbarkeit regelt die TicketPolicy).
+        return $this->belongsTo(Ticket::class)->withoutGlobalScope('archiv');
     }
 
     public function autor(): BelongsTo
@@ -99,6 +105,63 @@ class Comment extends Model
 
     public function scopeFuerKunden(Builder $query): Builder
     {
-        return $query->where('ist_intern', false);
+        // Ein Entwurf ist ohnehin intern; die zweite Bedingung ist der Gurt
+        // zu diesen Hosenträgern.
+        return $query->where('ist_intern', false)->where('wartet_auf_freigabe', false);
+    }
+
+    public function istEntwurf(): bool
+    {
+        return (bool) $this->wartet_auf_freigabe;
+    }
+
+    public function scopeWartenAufFreigabe(Builder $query): Builder
+    {
+        return $query->where('wartet_auf_freigabe', true);
+    }
+
+    public function freigeber(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'freigegeben_von');
+    }
+
+    /**
+     * Einen Entwurf für den Kunden anlegen: bis zur Freigabe intern.
+     *
+     * @param  array<string, mixed>  $werte
+     */
+    public static function alsEntwurf(array $werte): self
+    {
+        $kommentar = new self($werte);
+        $kommentar->ist_intern = true;
+        $kommentar->wartet_auf_freigabe = true;
+        $kommentar->save();
+
+        return $kommentar;
+    }
+
+    /**
+     * Den Entwurf freigeben: ab jetzt sieht ihn der Kunde, und er wird
+     * benachrichtigt wie bei jeder anderen Antwort.
+     *
+     * Der Zeitpunkt springt auf jetzt, damit die Antwort im Gespräch dort
+     * steht, wo der Kunde sie zu lesen bekommt, und nicht vor Beiträgen, die
+     * er schon kennt.
+     */
+    public function freigeben(User $wer): void
+    {
+        if (! $this->istEntwurf()) {
+            throw new \LogicException('Nur Entwürfe lassen sich freigeben.');
+        }
+
+        $this->forceFill([
+            'ist_intern' => false,
+            'wartet_auf_freigabe' => false,
+            'freigegeben_at' => now(),
+            'freigegeben_von' => $wer->getKey(),
+            'created_at' => now(),
+        ])->save();
+
+        app(CommentObserver::class)->kundenMelden($this);
     }
 }

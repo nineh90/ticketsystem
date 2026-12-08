@@ -51,7 +51,9 @@ class TimeEntry extends Model
 
     public function ticket(): BelongsTo
     {
-        return $this->belongsTo(Ticket::class);
+        // Auch wenn das Ticket archiviert ist: der Kommentar, die Datei oder
+        // die Buchung gehört weiter dazu (Sichtbarkeit regelt die TicketPolicy).
+        return $this->belongsTo(Ticket::class)->withoutGlobalScope('archiv');
     }
 
     public function user(): BelongsTo

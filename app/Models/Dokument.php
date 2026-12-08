@@ -87,7 +87,7 @@ class Dokument extends Model
      */
     public function folgeticket(): BelongsTo
     {
-        return $this->belongsTo(Ticket::class, 'folgeticket_id');
+        return $this->belongsTo(Ticket::class, 'folgeticket_id')->withoutGlobalScope('archiv');
     }
 
     public function customer(): BelongsTo

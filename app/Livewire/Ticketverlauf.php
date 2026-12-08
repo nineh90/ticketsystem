@@ -82,7 +82,8 @@ class Ticketverlauf extends Component
         // Notizen (AntwortenRelationManager). Dieser hier zeigt alles.
         abort_if($nutzer === null || $nutzer->istKunde(), 403);
 
-        return Ticket::query()->sichtbarFuer($nutzer)->findOrFail($this->ticketId);
+        // Auch archivierte: ihre Seite bleibt offen, damit man sie zurückholen kann.
+        return Ticket::query()->mitArchiv()->sichtbarFuer($nutzer)->findOrFail($this->ticketId);
     }
 
     /** @return Collection<int, Comment> */
@@ -225,6 +226,18 @@ class Ticketverlauf extends Component
         $this->authorize('delete', $kommentar);
 
         $kommentar->delete();
+    }
+
+    /**
+     * Einen Antwort-Entwurf freigeben (NID-65): erst jetzt sieht ihn der
+     * Kunde, und erst jetzt wird er benachrichtigt.
+     */
+    public function freigeben(int $id): void
+    {
+        $kommentar = $this->kommentar($id);
+        $this->authorize('freigeben', $kommentar);
+
+        $kommentar->freigeben(auth()->user());
     }
 
     /**

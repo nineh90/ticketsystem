@@ -33,6 +33,11 @@ return [
      */
     'api_token_sunny' => env('TICKET_API_TOKEN_SUNNY', ''),
 
+    // Größte Datei, die Sunny über anhang_hochladen anhängen darf (Bytes).
+    // base64 macht daraus ein Drittel mehr; post_max_size (deploy/php.ini)
+    // muss darüber liegen.
+    'sunny_anhang_max_bytes' => (int) env('TICKET_SUNNY_ANHANG_MAX_BYTES', 10 * 1024 * 1024),
+
     /*
      * Für wen Sunny handelt: die Anmeldeadresse eines aktiven Admins.
      *

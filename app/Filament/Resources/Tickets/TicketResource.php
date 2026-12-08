@@ -54,6 +54,16 @@ class TicketResource extends Resource
     }
 
     /**
+     * Die Ticketseite öffnet auch archivierte Tickets, sonst ließen sie sich
+     * nicht zurückholen. Listen und Zahlen bleiben ohne sie (globaler Scope
+     * am Ticket).
+     */
+    public static function getRecordRouteBindingEloquentQuery(): Builder
+    {
+        return parent::getRecordRouteBindingEloquentQuery()->mitArchiv();
+    }
+
+    /**
      * Der Weg zu einer bestimmten Menge Tickets — für alles, was eine Zahl
      * anzeigt und sie beim Wort genommen wissen will: die Dashboard-Kacheln
      * und das "… und N weitere" im Kanban.

@@ -93,14 +93,16 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 
 | Werkzeug | Parameter | Liefert |
 |---|---|---|
-| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, fällige Wiedervorlagen (`wiedervorlagen_faellig`: heute dran oder überfällig), Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern (Tickets, Antworten von Kunden) |
+| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, fällige Wiedervorlagen (`wiedervorlagen_faellig`: heute dran oder überfällig), Treffen der nächsten 7 Tage, offene Angebote (wie `angebote_auflisten`), Antwort-Entwürfe, die auf Freigabe warten (`entwuerfe_warten`), Neues seit gestern (Tickets, Antworten von Kunden) |
 | `tickets_suchen` | `text`, `kunde`, `projekt`, `status`, `prioritaet`, `zugewiesen_an` („ich“, „niemand“, Name), `zustand` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Ticketzeilen, wichtigste zuerst |
-| `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe) |
+| `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `Entwurf für den Kunden, wartet auf Freigabe` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe, `intern`) |
 | `kunden_suchen` | `text`, `betreuung`, `grenze`, `seite` | Kunden mit Zahl der offenen Tickets |
 | `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
 | `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
 | `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit `id`, Kunde, Crew, Link, ob eingeladen |
 | `wiedervorlagen_auflisten` | `bis` (JJJJ-MM-TT), `kunde`, `status` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Wiedervorlagen mit `id`, Datum, Status, `faellig`, `ueberfaellig_seit_tagen`, Notiz, Link, Kunde, Ticket, Verlauf, `url`. Vorgabe: offene bis heute + 7 Tage, überfällige zuerst. Bei `erledigt`/`alle` ohne `bis` keine Grenze, erledigte nach Erledigungsdatum. |
+| `angebote_auflisten` | `kunde`, `stand` (`offen`\|`angenommen`\|`abgelehnt`\|`storniert`\|`alle`, Vorgabe `offen`), `text` (Titel oder Nummer), `grenze`, `seite` | Angebote aus den Kundenakten mit `id`, Nummer, Kunde, Projekt, Betrag, Stand, Datum, `gueltig_bis`, `abgelaufen`, `beim_kunden_sichtbar`, `url`. Offene nach Frist. |
+| `angebot_anzeigen` | `angebot` (id oder Nummer, z. B. `AN-269`) | Dazu Notiz, Dateiname, ob es auf Antwort wartet, wer wann geantwortet hat, Folgeticket und offene Wiedervorlagen, die die Nummer nennen. **Nur lesen.** |
 | `zeiten_auswerten` | `kunde`, `projekt`, `von`, `bis` (JJJJ-MM-TT; Vorgabe Monatsanfang vor 11 Monaten bis heute) | Gebuchte Zeit gesamt, je Kunde (darin je Projekt) und je Person: Minuten, abrechenbar / nicht abrechenbar, offen zum Abrechnen, abgerechnet; dazu Rechnungen im Zeitraum (Anzahl, Betrag, ohne stornierte) und `euro_je_stunde`. Laufende Uhren zählen nicht mit. |
 
 ### Schreiben
@@ -110,6 +112,9 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `ticket_anlegen` | `titel` (Pflicht), `kunde` oder `projekt` (eines Pflicht), `beschreibung`, `prioritaet`, `faellig_am`, `zugewiesen_an`, `seite` | Ticket im ersten Stadium, Quelle `sunny`. Nur Kunde genannt und er hat genau ein laufendes Projekt: das gilt; sonst Kandidaten. Keine automatische Zuteilung. |
 | `ticket_kommentieren` | `ticket`, `text` | **immer interne Notiz**. Wer `intern` mitschickt, wird abgewiesen. |
 | `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`), `titel`, `beschreibung`, `seite` (leer oder `keine` entfernt sie); dazu `beschreibung_modus` (`ersetzen`, Vorgabe, oder `anhaengen`) | Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. Titel, Beschreibung und Seite: siehe unten. |
+| `antwort_entwerfen` | `ticket`, `text` (3–10000) | Legt eine Antwort an den Kunden **als Entwurf** an: bis zur Freigabe eine interne Notiz mit „wartet auf Freigabe“. Nils bekommt eine Glocke und gibt im Deck frei; erst dann sieht der Kunde sie und wird benachrichtigt. `intern`, `kunden_sichtbar`, `freigeben` werden abgewiesen. |
+| `anhang_hochladen` | `ticket`, `dateiname`, `url` (https) **oder** `inhalt_base64` (auch `data:`-URL), `notiz` | Bild (PNG, JPG, GIF, WebP) oder PDF bis 10 MB. Hängt **immer an einer internen Notiz**, die dabei entsteht; der Kunde sieht die Datei nie. Siehe unten. |
+| `ticket_archivieren` | `ticket`, `grund` (3–500) | Archiviert statt zu löschen; zurückholen nur im Deck. **Nicht bei Tickets, die der Kunde gerade im Kundenbereich sieht.** |
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
@@ -199,6 +204,68 @@ und `hinweis` wie bei Titel und Beschreibung. Bei Tickets, die **der Kunde
 gemeldet** hat, ergänzt Sunny die Seite nur, solange sie leer ist.
 Überschreiben oder Entfernen wird abgewiesen, das geht nur im Deck.
 
+### Anhänge (NID-65)
+
+Ein Anhang direkt am Ticket stünde im Kundenbereich. `anhang_hochladen`
+legt deshalb eine interne Notiz an („Anhang: name“ und die `notiz`) und
+hängt die Datei daran. Die Datei einer internen Notiz ist eine interne
+Notiz (`Attachment::scopeFuerKunden`, NID-39): im Deck steht sie unter
+„Anhänge“ mit „Interne Notiz“, der Kunde bekommt sie nie, auch nicht über
+die Ausliefer-Route.
+
+- Der Typ wird aus dem Inhalt bestimmt, nicht aus dem Namen; die Endung des
+  gespeicherten Namens richtet sich danach. Der Name wird entschärft (keine
+  Pfade, keine Sonderzeichen).
+- Grenze 10 MB (`TICKET_SUNNY_ANHANG_MAX_BYTES`), base64 macht daraus rund
+  13,4 MB, `post_max_size` liegt bei 20 MB.
+- **Laden über eine Adresse:** nur `https`, Port 443, ohne Zugangsdaten.
+  Der Name muss ausschließlich auf öffentliche IPs zeigen; private,
+  Loopback- und reservierte Bereiche (auch 169.254.x, Docker-Netz) sind
+  gesperrt. Die geprüfte IP wird für den Abruf festgehalten
+  (`CURLOPT_RESOLVE`), Weiterleitungen werden nicht verfolgt, der Abruf
+  bricht ab, sobald mehr als die Grenze kommt.
+
+Das **Link-Feld am Ticket** aus Schritt 5 ist das Feld „Seite“ (NID-70,
+siehe unten).
+
+### Angebote (NID-65)
+
+`angebote_auflisten` und `angebot_anzeigen` lesen die Angebote, die als
+Dokument in der Kundenakte liegen (Angebote nur in sevDesk fehlen). Über MCP
+wird ein Angebot nie angelegt, verschickt, freigegeben oder entschieden;
+dafür gibt es kein Werkzeug. Die Datei selbst gibt es nicht, nur ihren Namen
+und den Link in die Kundenakte.
+
+### Archiv (NID-65)
+
+Archivieren statt löschen: `tickets.archiviert_at`, `archiviert_von`,
+`archiv_grund`. Ein globaler Scope am Ticket nimmt archivierte Tickets aus
+allen Listen, dem Brett, den Zahlen, dem Kundenbereich und Sunnys Antworten;
+Kommentare, Anhänge, Zeiten und Wiedervorlagen bleiben dran. Im Deck: Knopf
+„Archivieren“ (mit Grund) auf der Ticketseite, Filter „Nur archivierte“ in
+der Ticketliste, auf der Seite eines archivierten Tickets ein Hinweis und
+„Zurückholen“. Kein Statuswechsel, keine Meldung. Der Kunde sieht ein
+archiviertes Ticket auch über einen alten Link nicht (TicketPolicy).
+
+Sunny archiviert keine Tickets, die der Kunde gerade im Kundenbereich sieht
+(freigegebenes Projekt und „Warten auf Kunde“ oder vom Kunden gemeldet):
+dort verschwänden sie still. Das entscheidet Nils im Deck.
+
+### Antwort-Entwürfe (NID-65)
+
+`antwort_entwerfen` legt einen Kommentar mit `ist_intern = true` und
+`wartet_auf_freigabe = true` an. Weil er bis zur Freigabe intern ist,
+behandelt ihn jede Stelle als interne Notiz, auch eine, die das neue Feld
+nicht kennt; `Comment::scopeFuerKunden` schließt Entwürfe zusätzlich aus.
+Gemeldet wird er dem Autor (Nils, für den Sunny schreibt), nicht dem Team.
+
+Im Deck steht der Entwurf rot markiert im Verlauf („Entwurf für den Kunden
+· wartet auf Freigabe“). Nils kann ihn bearbeiten, löschen oder
+**freigeben** (Autor oder Admin, CommentPolicy::freigeben). Die Freigabe
+macht ihn öffentlich, setzt den Zeitpunkt auf jetzt (damit er im Gespräch an
+der richtigen Stelle steht), hält fest, wer freigegeben hat, und meldet ihn
+dem Kunden wie jede andere Antwort. Im Kundenbereich steht als Autor Nils.
+
 ### Zeiterfassung (NID-65)
 
 Zeit hängt im Deck **immer an einem Ticket**, so rechnen Abrechnung,
@@ -220,10 +287,12 @@ steht „Sunny (für Nils)“.
 
 Durch Tests abgesichert (`tests/Feature/SunnyMcpTest.php`):
 
-- **Über MCP geht nichts an Kunden.** Keine öffentlichen Kommentare, keine
-  Einladungen, keine Wiedervorlagen beim Kunden, keine Dokument-Freigaben, keine Mails, kein Tresor, kein
-  Löschen (Treffen werden abgesagt, nicht gelöscht). Werkzeuge dafür gibt es
-  schlicht nicht.
+- **Über MCP geht nichts an Kunden.** Keine öffentlichen Kommentare
+  (Antworten nur als Entwurf, den Nils im Deck freigibt), keine Einladungen,
+  keine Wiedervorlagen beim Kunden, keine für den Kunden sichtbaren
+  Anhänge, keine Dokument- oder Angebotsfreigaben, keine Mails, kein Tresor,
+  kein Löschen (Treffen werden abgesagt, Tickets archiviert). Werkzeuge
+  dafür gibt es schlicht nicht.
 - **Meldungen laufen weiter, aber nur nach innen.** Solange Sunny handelt,
   nimmt `Benachrichtigung::zustellen` jeden Kundenzugang aus dem
   Empfängerkreis: keine Glocke, keine Mail, kein Postausgang der

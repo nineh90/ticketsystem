@@ -4,7 +4,6 @@ namespace App\Mcp\Tools;
 
 use App\Enums\DokumentArt;
 use App\Enums\Quelle;
-use App\Filament\Resources\Customers\CustomerResource;
 use App\Mcp\Darstellung;
 use App\Mcp\Werkzeug;
 use App\Models\Comment;
@@ -30,7 +29,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('uebersicht')]
 #[Title('Übersicht')]
-#[Description('Was heute und diese Woche ansteht: Tickets nach Priorität, überfällig und diese Woche fällig, fällige Wiedervorlagen, Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern.')]
+#[Description('Was ansteht: Tickets nach Priorität, überfällig, diese Woche fällig, fällige Wiedervorlagen, Treffen der nächsten 7 Tage, offene Angebote, Entwürfe zur Freigabe, Neues seit gestern.')]
 #[IsReadOnly]
 class Uebersicht extends Werkzeug
 {
@@ -87,20 +86,26 @@ class Uebersicht extends Werkzeug
                 ->sichtbarFuer($nutzer)
                 ->where('art', DokumentArt::Angebot->value)
                 ->offen()
-                ->with('customer:id,name,slug')
                 ->orderBy('faellig_am')
                 ->limit($grenze)
                 ->get()
-                ->map(fn (Dokument $d) => [
-                    'titel' => $d->titel,
-                    'nummer' => $d->nummer,
-                    'kunde' => $d->customer?->name,
-                    'betrag' => $d->betragLesbar(),
-                    'datum' => $d->datum?->toDateString(),
-                    'faellig_am' => $d->faellig_am?->toDateString(),
-                    // Nur, ob er es sehen kann — freigeben geht über Sunny nicht.
-                    'beim_kunden_sichtbar' => $d->kunden_sichtbar,
-                    'url' => $d->customer ? CustomerResource::getUrl('view', ['record' => $d->customer], panel: 'admin') : null,
+                ->map(Darstellung::angebot(...))
+                ->all(),
+            // Antwort-Entwürfe, die Nils noch freigeben muss (NID-65).
+            'entwuerfe_warten' => Comment::query()
+                ->wartenAufFreigabe()
+                ->whereHas('ticket', fn ($q) => $q->sichtbarFuer($nutzer))
+                ->with('ticket.customer')
+                ->oldest()
+                ->limit($grenze)
+                ->get()
+                ->map(fn (Comment $k) => [
+                    'entwurf_id' => $k->id,
+                    'ticket' => $k->ticket->kennung(),
+                    'titel' => $k->ticket->titel,
+                    'seit' => $k->created_at->toIso8601String(),
+                    'auszug' => str($k->body)->squish()->limit(160)->toString(),
+                    'url' => $k->ticket->oeffentlicheAdresse(),
                 ])
                 ->all(),
             'neu_seit_gestern' => [

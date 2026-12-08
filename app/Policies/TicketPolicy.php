@@ -15,7 +15,9 @@ class TicketPolicy
     public function view(User $user, Ticket $ticket): bool
     {
         if ($user->istKunde()) {
-            return $this->imEigenenFreigegebenenProjekt($user, $ticket);
+            // Archiviert gibt es für den Kunden nicht, auch nicht über einen
+            // alten Link oder die Datei eines Kommentars.
+            return ! $ticket->istArchiviert() && $this->imEigenenFreigegebenenProjekt($user, $ticket);
         }
 
         return $user->istAdmin() || $this->imEigenenProjekt($user, $ticket);

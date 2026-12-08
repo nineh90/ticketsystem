@@ -4,6 +4,7 @@ namespace App\Mcp;
 
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Customer;
+use App\Models\Dokument;
 use App\Models\Ticket;
 use App\Models\TimeEntry;
 use App\Models\Treffen;
@@ -61,6 +62,34 @@ class Darstellung
             'betreuung' => $kunde->betreuung?->getLabel(),
             'ort' => $kunde->ort,
             'url' => CustomerResource::getUrl('view', ['record' => $kunde], panel: 'admin'),
+        ];
+    }
+
+    /**
+     * Ein Angebot, nur zum Lesen.
+     *
+     * beim_kunden_sichtbar sagt nur, ob er es sehen kann; freigeben oder
+     * verschicken geht über Sunny nicht.
+     *
+     * @return array<string, mixed>
+     */
+    public static function angebot(Dokument $angebot): array
+    {
+        $angebot->loadMissing(['customer:id,name,slug', 'project:id,name']);
+
+        return [
+            'id' => $angebot->id,
+            'nummer' => $angebot->nummer,
+            'titel' => $angebot->titel,
+            'kunde' => $angebot->customer?->name,
+            'projekt' => $angebot->project?->name,
+            'betrag' => $angebot->betragLesbar(),
+            'stand' => $angebot->stand?->value,
+            'datum' => $angebot->datum?->toDateString(),
+            'gueltig_bis' => $angebot->faellig_am?->toDateString(),
+            'abgelaufen' => $angebot->istUeberfaellig(),
+            'beim_kunden_sichtbar' => $angebot->kunden_sichtbar,
+            'url' => $angebot->customer ? CustomerResource::getUrl('view', ['record' => $angebot->customer], panel: 'admin') : null,
         ];
     }
 

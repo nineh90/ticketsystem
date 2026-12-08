@@ -71,7 +71,9 @@ class Customer extends Model
      */
     public function anfragen(): HasMany
     {
-        return $this->hasMany(Ticket::class, 'interessent_id');
+        // Auch archivierte: ein übernommener Lead wird oft danach archiviert,
+        // der Verweis in der Kundenakte soll trotzdem bleiben.
+        return $this->hasMany(Ticket::class, 'interessent_id')->withoutGlobalScope('archiv');
     }
 
     /**

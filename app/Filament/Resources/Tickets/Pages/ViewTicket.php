@@ -58,9 +58,57 @@ class ViewTicket extends ViewRecord
     {
         return [
             $this->interessentAnlegen(),
+            $this->archivieren(),
+            $this->zurueckholen(),
             self::kopieren('titelKopieren', 'Titel kopieren', 'Titel kopiert', fn () => $this->getTitle()),
             EditAction::make()->label('Bearbeiten'),
         ];
+    }
+
+    /**
+     * Archivieren statt löschen (NID-65): weg aus allen Listen, Zahlen und
+     * dem Kundenbereich, aber mit allem erhalten und jederzeit zurückholbar.
+     * Kein Statuswechsel, keine Meldung.
+     */
+    private function archivieren(): Action
+    {
+        return Action::make('archivieren')
+            ->label('Archivieren')
+            ->icon('heroicon-o-archive-box')
+            ->color('gray')
+            ->visible(fn () => ! $this->record->istArchiviert() && auth()->user()->can('update', $this->record))
+            ->modalHeading('Ticket archivieren')
+            ->modalDescription('Das Ticket verschwindet aus Listen, Brett, Zahlen und dem Kundenbereich. Nichts wird gelöscht; zurückholen geht über den Filter "Nur archivierte" in der Ticketliste.')
+            ->modalSubmitActionLabel('Archivieren')
+            ->schema([
+                TextInput::make('grund')
+                    ->label('Grund')
+                    ->required()
+                    ->minLength(3)
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data): void {
+                $this->record->archivieren(auth()->user(), $data['grund']);
+
+                Notification::make()->title('Archiviert')->success()->send();
+            });
+    }
+
+    private function zurueckholen(): Action
+    {
+        return Action::make('zurueckholen')
+            ->label('Zurückholen')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('primary')
+            ->visible(fn () => $this->record->istArchiviert() && auth()->user()->can('update', $this->record))
+            ->requiresConfirmation()
+            ->modalHeading('Aus dem Archiv zurückholen')
+            ->modalDescription('Das Ticket steht danach wieder in Listen, Brett und Zahlen, im selben Stadium wie vorher.')
+            ->action(function (): void {
+                $this->record->zurueckholen();
+
+                Notification::make()->title('Zurückgeholt')->success()->send();
+            });
     }
 
     /**
@@ -203,6 +251,15 @@ class ViewTicket extends ViewRecord
             // Herkunft weiter unten in den Eckdaten, aber dort ist es eine
             // Angabe unter neun anderen — hier ist es das Erste, was man
             // liest, und es ändert, wie dringend das Ticket ist.
+            Section::make('Archiviert')
+                ->icon('heroicon-o-archive-box')
+                ->description(fn () => 'Am '.$this->record->archiviert_at?->format('d.m.Y H:i')
+                    .($this->record->archiviertVon ? ' von '.$this->record->archiviertVon->name : '')
+                    .'. Grund: '.$this->record->archiv_grund
+                    .' — Es steht in keiner Liste und nicht im Kundenbereich. Zurückholen oben rechts.')
+                ->schema([])
+                ->visible(fn () => $this->record->istArchiviert()),
+
             Section::make('Vom Kunden gemeldet')
                 ->icon('heroicon-o-inbox-arrow-down')
                 ->description(fn () => $this->record->customer->name

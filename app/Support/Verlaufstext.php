@@ -94,6 +94,8 @@ class Verlaufstext
             'assigned_to' => 'Zuständig',
             'faellig_am' => 'Fällig',
             'seite' => 'Seite',
+            'archiviert_at' => 'Archiviert',
+            'archiv_grund' => 'Grund fürs Archiv',
             default => $feld,
         };
     }
@@ -108,6 +110,7 @@ class Verlaufstext
             'ticket_status_id' => self::stadium((int) $wert),
             'assigned_to' => self::nutzer((int) $wert),
             'faellig_am' => Carbon::parse($wert)->format('d.m.Y'),
+            'archiviert_at' => Carbon::parse($wert)->format('d.m.Y H:i'),
             default => (string) $wert,
         };
     }

@@ -67,6 +67,8 @@ class Ticket extends Model
                 // Seit NID-70: Sunny setzt sie, und bei Kundentickets soll
                 // nachvollziehbar bleiben, wer sie geändert hat.
                 'seite',
+                'archiviert_at',
+                'archiv_grund',
             ])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
@@ -109,11 +111,20 @@ class Ticket extends Model
             // wartet. Setzt allein der Planer (Support\Wache), deshalb nicht
             // in der Fillable-Liste.
             'nachgehakt_at' => 'datetime',
+            // Archiv (NID-65): gesetzt nur über archivieren()/zurueckholen().
+            'archiviert_at' => 'datetime',
         ];
     }
 
     protected static function booted(): void
     {
+        // Archivierte Tickets gibt es für den Rest des Systems nicht: keine
+        // Liste, kein Brett, keine Zahl, kein Kundenbereich, keine Antwort an
+        // Sunny. Wer sie sehen will, sagt es ausdrücklich (mitArchiv(),
+        // nurArchiviert()); im Deck ist das der Filter "Archiv" in der
+        // Ticketliste und die Ticketseite selbst.
+        static::addGlobalScope('archiv', fn (Builder $query) => $query->whereNull($query->qualifyColumn('archiviert_at')));
+
         static::creating(function (Ticket $ticket) {
             // customer_id wird nie von Hand gesetzt, sondern immer aus dem
             // Projekt abgeleitet. Sonst könnten die beiden Angaben
@@ -234,6 +245,52 @@ class Ticket extends Model
             preg_match('~^www\.\S+$~i', $seite) === 1 => 'https://'.$seite,
             default => null,
         };
+    }
+
+    public function istArchiviert(): bool
+    {
+        return $this->archiviert_at !== null;
+    }
+
+    public function archiviertVon(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'archiviert_von');
+    }
+
+    /**
+     * Ins Archiv: aus allen Listen weg, aber nichts geht verloren.
+     *
+     * Kein Statuswechsel, also auch keine Meldung, an niemanden. Der Grund
+     * steht am Ticket und im Verlauf.
+     */
+    public function archivieren(User $wer, string $grund): void
+    {
+        $this->forceFill([
+            'archiviert_at' => now(),
+            'archiviert_von' => $wer->getKey(),
+            'archiv_grund' => trim($grund),
+        ])->save();
+    }
+
+    public function zurueckholen(): void
+    {
+        $this->forceFill([
+            'archiviert_at' => null,
+            'archiviert_von' => null,
+            'archiv_grund' => null,
+        ])->save();
+    }
+
+    /** Auch die archivierten. */
+    public function scopeMitArchiv(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope('archiv');
+    }
+
+    /** Nur die archivierten. */
+    public function scopeNurArchiviert(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope('archiv')->whereNotNull($query->qualifyColumn('archiviert_at'));
     }
 
     public function kennung(): string

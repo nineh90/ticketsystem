@@ -16,6 +16,7 @@
             $vomKunden = $kommentar->autor?->istKunde() ?? false;
             $art = match (true) {
                 $vomKunden => 'kunde',
+                $kommentar->istEntwurf() => 'entwurf',
                 $kommentar->ist_intern => 'intern',
                 default => 'sichtbar',
             };
@@ -26,6 +27,7 @@
             @class([
                 'rounded-xl px-4 py-3 ring-1',
                 'bg-warning-500/5 ring-warning-500/25' => $art === 'intern',
+                'bg-danger-500/5 ring-danger-500/40' => $art === 'entwurf',
                 'bg-primary-500/5 ring-primary-500/25' => $art === 'sichtbar',
                 'bg-info-500/10 ring-info-500/30' => $art === 'kunde',
                 'ring-2 ring-warning-500/60' => $kommentar->istOffeneFrage() && $kommentar->frage_an === $ich->id,
@@ -39,12 +41,14 @@
                 <span @class([
                     'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium',
                     'bg-warning-500/15 text-warning-400' => $art === 'intern',
+                    'bg-danger-500/15 text-danger-400' => $art === 'entwurf',
                     'bg-primary-500/15 text-primary-400' => $art === 'sichtbar',
                     'bg-info-500/15 text-info-400' => $art === 'kunde',
                 ])>
                     <x-filament::icon
                         :icon="match ($art) {
                             'intern' => 'heroicon-m-lock-closed',
+                            'entwurf' => 'heroicon-m-clock',
                             'sichtbar' => 'heroicon-m-eye',
                             default => 'heroicon-m-user',
                         }"
@@ -52,6 +56,7 @@
                     />
                     {{ match ($art) {
                         'intern' => 'Interne Notiz',
+                        'entwurf' => 'Entwurf für den Kunden · wartet auf Freigabe',
                         'sichtbar' => 'Sieht der Kunde',
                         default => 'Vom Kunden',
                     } }}
@@ -85,6 +90,17 @@
                             Als beantwortet abhaken
                         </button>
                     @endif
+
+                    @can('freigeben', $kommentar)
+                        <button
+                            type="button"
+                            wire:click="freigeben({{ $kommentar->id }})"
+                            wire:confirm="Diesen Entwurf freigeben? Der Kunde sieht ihn danach und wird benachrichtigt."
+                            class="font-semibold text-danger-400 hover:text-danger-300"
+                        >
+                            Freigeben
+                        </button>
+                    @endcan
 
                     @can('update', $kommentar)
                         <button type="button" wire:click="bearbeiten({{ $kommentar->id }})" class="text-gray-400 hover:text-primary-400">

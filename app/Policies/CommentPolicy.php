@@ -74,4 +74,18 @@ class CommentPolicy
 
         return $user->istAdmin() || $user->is($comment->autor);
     }
+
+    /**
+     * Einen Antwort-Entwurf an den Kunden freigeben (NID-65): der Autor,
+     * für den Sunny ihn geschrieben hat, oder ein Admin. Über MCP gibt es
+     * dafür kein Werkzeug.
+     */
+    public function freigeben(User $user, Comment $comment): bool
+    {
+        if ($user->istKunde() || ! $comment->istEntwurf()) {
+            return false;
+        }
+
+        return $user->istAdmin() || $user->is($comment->autor);
+    }
 }
