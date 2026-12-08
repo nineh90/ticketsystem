@@ -58,6 +58,14 @@ class CommentObserver
         // Kundenzugang nicht einmal in Form einer Benachrichtigung erreichen,
         // denn deren Text ist ein Auszug daraus. Gemeldet wird er trotzdem —
         // nur eben nach innen.
+        // Eine Mail vom Kunden, die n8n an ein bestehendes Ticket hängt
+        // (Support\Kundenmail): die meldet Kundenmail selbst, mit Absender
+        // und gegebenenfalls "wieder geöffnet". Hier käme nur "Notiz von
+        // Jemand" heraus.
+        if ($comment->mail_message_id !== null) {
+            return;
+        }
+
         // Ein Entwurf für den Kunden (NID-65): intern, bis er freigegeben
         // ist. Gemeldet wird er dem, der ihn freigeben muss — dem Autor, für
         // den Sunny ihn geschrieben hat. Die übliche Notiz-Meldung ginge an

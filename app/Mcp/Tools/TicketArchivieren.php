@@ -2,7 +2,6 @@
 
 namespace App\Mcp\Tools;
 
-use App\Enums\Rolle;
 use App\Mcp\Aufloesen;
 use App\Mcp\Darstellung;
 use App\Mcp\Werkzeug;
@@ -52,9 +51,7 @@ class TicketArchivieren extends Werkzeug
             return $this->fehler('Keine Berechtigung, dieses Ticket zu archivieren.');
         }
 
-        $kunde = (new User)->forceFill(['rolle' => Rolle::Kunde, 'customer_id' => $ticket->customer_id]);
-
-        if (Ticket::query()->whereKey($ticket->getKey())->sichtbarFuer($kunde)->exists()) {
+        if ($ticket->sichtbarFuerKunden()) {
             return $this->fehler('Der Kunde sieht dieses Ticket gerade im Kundenbereich; dort verschwände es still. Archivieren bitte nur im Deck.', [
                 'url' => $ticket->oeffentlicheAdresse(),
             ]);

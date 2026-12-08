@@ -7,6 +7,7 @@ use App\Enums\Quelle;
 use App\Enums\Rolle;
 use App\Enums\TicketArt;
 use App\Observers\TicketObserver;
+use App\Support\Herkunft;
 use App\Support\Stellvertretung;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Contracts\Activity;
@@ -247,6 +249,26 @@ class Ticket extends Model
         };
     }
 
+    /**
+     * Sähe ein Zugang dieses Kunden das Ticket gerade im Kundenbereich?
+     *
+     * Über dieselbe Regel wie der Kundenbereich, mit einem gedachten Zugang:
+     * ob der Kunde schon einen echten hat, ändert nichts daran, dass er ihn
+     * morgen haben kann.
+     */
+    public function sichtbarFuerKunden(): bool
+    {
+        $kunde = (new User)->forceFill(['rolle' => Rolle::Kunde, 'customer_id' => $this->customer_id]);
+
+        return static::query()->whereKey($this->getKey())->sichtbarFuer($kunde)->exists();
+    }
+
+    /** Aus einer Mail entstanden (POST /api/v1/mails)? Geantwortet wird dann aus Gmail. */
+    public function istAusMail(): bool
+    {
+        return $this->quelle === Quelle::Email || $this->mail_thread_id !== null;
+    }
+
     public function istArchiviert(): bool
     {
         return $this->archiviert_at !== null;
@@ -270,6 +292,14 @@ class Ticket extends Model
             'archiviert_von' => $wer->getKey(),
             'archiv_grund' => trim($grund),
         ])->save();
+
+        // Was in den Glocken noch ungelesen zu diesem Ticket steht, zählt
+        // nicht mehr mit: es gibt das Ticket offiziell nicht mehr. Die
+        // Meldungen selbst bleiben als Gedächtnis stehen.
+        DatabaseNotification::query()
+            ->whereNull('read_at')
+            ->where('data->herkunft', Herkunft::ticket($this))
+            ->update(['read_at' => now()]);
     }
 
     public function zurueckholen(): void

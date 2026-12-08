@@ -104,6 +104,15 @@ class TicketObserver
 
         $ticket->loadMissing('project');
 
+        // Tickets aus Kundenmails beantwortet Nils aus Gmail. Der Kunde
+        // erfährt aus dem Deck nur etwas, wenn er das Ticket auch sieht —
+        // also erst, wenn Nils es auf "Warten auf Kunde" setzt. Ein
+        // abgeschlossenes Mail-Ticket meldet ihm nichts; er bekäme sonst eine
+        // Meldung über etwas, das er im Deck nie gesehen hat.
+        if ($ticket->istAusMail() && ! $ticket->sichtbarFuerKunden()) {
+            return;
+        }
+
         if ($stadium->wartet_auf_kunde) {
             Benachrichtigung::nachAussen(
                 $ticket,

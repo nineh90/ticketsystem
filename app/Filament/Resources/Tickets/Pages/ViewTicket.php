@@ -260,6 +260,23 @@ class ViewTicket extends ViewRecord
                 ->schema([])
                 ->visible(fn () => $this->record->istArchiviert()),
 
+            // Aus einer Kundenmail (POST /api/v1/mails): geantwortet wird aus
+            // Gmail, nicht über einen Kommentar.
+            Section::make('Per Mail gekommen')
+                ->icon('heroicon-o-envelope')
+                ->description(fn () => 'Von '.($this->record->absender_name ?: $this->record->absender_email ?: 'unbekannt')
+                    .(filled($this->record->absender_email) && filled($this->record->absender_name) ? ' <'.$this->record->absender_email.'>' : '')
+                    .'. Geantwortet wird aus Gmail; Folgemails im selben Verlauf kommen hier als „Mail vom Kunden“ dazu. Der Kunde sieht das Ticket erst, wenn es auf „Warten auf Kunde“ steht.')
+                ->headerActions([
+                    Action::make('gmail')
+                        ->label('In Gmail öffnen')
+                        ->icon('heroicon-o-arrow-top-right-on-square')
+                        ->url(fn () => $this->record->gmail_link, shouldOpenInNewTab: true)
+                        ->visible(fn () => filled($this->record->gmail_link)),
+                ])
+                ->schema([])
+                ->visible(fn () => $this->record->istAusMail()),
+
             Section::make('Vom Kunden gemeldet')
                 ->icon('heroicon-o-inbox-arrow-down')
                 ->description(fn () => $this->record->customer->name

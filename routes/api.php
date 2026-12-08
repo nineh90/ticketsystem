@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\MailController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\UebersichtController;
 use App\Http\Middleware\ApiToken;
@@ -21,4 +22,12 @@ Route::middleware([ApiToken::class.':api,website', 'throttle:60,1'])
         Route::get('/projects', [TicketController::class, 'projekte']);
         Route::post('/tickets', [TicketController::class, 'anlegen']);
         Route::get('/uebersicht', UebersichtController::class);
+    });
+
+// Kundenmails aus n8n ("Mail – Eingang"). Nur mit dem n8n-Token: die Website
+// liefert Anfragen über /tickets, Mails aus dem Postfach kommen nur von n8n.
+Route::middleware([ApiToken::class.':api', 'throttle:120,1'])
+    ->prefix('v1')
+    ->group(function () {
+        Route::post('/mails', MailController::class);
     });

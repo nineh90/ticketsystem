@@ -62,6 +62,7 @@ class TicketAnzeigen extends Werkzeug
             'kommentare' => $kommentare->map(fn (Comment $k) => [
                 'von' => $k->autorAnzeige(),
                 'sichtbarkeit' => match (true) {
+                    $k->istMail() => 'Mail vom Kunden',
                     (bool) $k->autor?->istKunde() => 'vom Kunden',
                     $k->istEntwurf() => 'Entwurf für den Kunden, wartet auf Freigabe',
                     $k->ist_intern => 'intern',
@@ -69,6 +70,7 @@ class TicketAnzeigen extends Werkzeug
                 },
                 'am' => $k->created_at->toIso8601String(),
                 'text' => $k->body,
+                'gmail_link' => $k->mail_link,
             ])->all(),
             // Nur die Liste: Dateien gehen über Sunny nicht hinaus.
             'anhaenge' => $ticket->attachments()->get()->map(fn (Attachment $a) => [

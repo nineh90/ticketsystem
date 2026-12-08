@@ -17,7 +17,16 @@ class TicketPolicy
         if ($user->istKunde()) {
             // Archiviert gibt es für den Kunden nicht, auch nicht über einen
             // alten Link oder die Datei eines Kommentars.
-            return ! $ticket->istArchiviert() && $this->imEigenenFreigegebenenProjekt($user, $ticket);
+            //
+            // Und dieselbe Regel wie die Liste im Kundenbereich
+            // (Ticket::scopeSichtbarFuer): freigegebenes Projekt UND
+            // "Warten auf Kunde" oder selbst gemeldet. Vorher reichte hier das
+            // freigegebene Projekt — die Liste zeigte ein internes Ticket
+            // nicht, die Ausliefer-Route eines Anhangs daran fragte aber nur
+            // diese Policy.
+            return ! $ticket->istArchiviert()
+                && $this->imEigenenFreigegebenenProjekt($user, $ticket)
+                && Ticket::query()->whereKey($ticket->getKey())->sichtbarFuer($user)->exists();
         }
 
         return $user->istAdmin() || $this->imEigenenProjekt($user, $ticket);

@@ -305,7 +305,8 @@ class KundenbereichTest extends TestCase
         $customer = Customer::factory()->create();
         $kunde = $this->kunde($customer);
         $projekt = Project::factory()->for($customer)->create();
-        $ticket = Ticket::factory()->for($projekt, 'project')->create();
+        // Ein Ticket, das er sieht: selbst gemeldet.
+        $ticket = Ticket::factory()->for($projekt, 'project')->create(['quelle' => Quelle::Kunde]);
 
         $intern = Comment::factory()->for($ticket)->create(['ist_intern' => true]);
         $offen = Comment::factory()->for($ticket)->create(['ist_intern' => false]);
@@ -402,10 +403,17 @@ class KundenbereichTest extends TestCase
         $kunde = $this->kunde($customer);
         $projekt = Project::factory()->for($customer)->create();
 
-        $eigenes = Ticket::factory()->for($projekt, 'project')->create();
+        $eigenes = Ticket::factory()->for($projekt, 'project')->create(['quelle' => Quelle::Kunde]);
+        // Im eigenen Projekt, aber unser internes Ticket: das sieht er in
+        // der Liste nicht, also auch die Datei nicht.
+        $internes = Ticket::factory()->for($projekt, 'project')->create([
+            'quelle' => Quelle::Manuell,
+            'ticket_status_id' => $this->stadium(['wartet_auf_kunde' => false])->getKey(),
+        ]);
         $fremdes = Ticket::factory()->create();
 
         $meiner = $this->anhangAn($eigenes);
+        $interner = $this->anhangAn($internes);
         $fremder = $this->anhangAn($fremdes);
 
         $this->actingAs($kunde, 'kunde');
@@ -416,6 +424,7 @@ class KundenbereichTest extends TestCase
         // kennt.
         $this->get(route('kunde.anhang.zeigen', $meiner))->assertOk();
         $this->get(route('kunde.anhang.zeigen', $fremder))->assertForbidden();
+        $this->get(route('kunde.anhang.zeigen', $interner))->assertForbidden();
     }
 
     private function anhangAn(Ticket $ticket): Attachment

@@ -249,7 +249,7 @@ class SunnyMcpTest extends TestCase
         $zeile = $daten['offen_nach_prioritaet']['tickets'][0];
         $this->assertSame('Lerndex', $zeile['kunde']);
         $this->assertStringStartsWith('https://intern.nils-digital.de/tickets/ldx-', $zeile['url']);
-        $this->assertSame(['kennung', 'titel', 'kunde', 'projekt', 'status', 'offen', 'prioritaet', 'faellig_am', 'zustaendig', 'seite', 'seite_link', 'url'], array_keys($zeile));
+        $this->assertSame(['kennung', 'titel', 'kunde', 'projekt', 'status', 'offen', 'prioritaet', 'faellig_am', 'zustaendig', 'seite', 'seite_link', 'thread_id', 'gmail_link', 'url'], array_keys($zeile));
     }
 
     public function test_tickets_suchen_filtert_und_blaettert(): void
@@ -1584,5 +1584,49 @@ class SunnyMcpTest extends TestCase
         $this->assertSame(1, $ticket->comments()->fuerKunden()->count());
         defer()->invoke();
         $this->assertSame(1, $zugang->notifications()->count());
+    }
+
+    // --------------------------------------------- Kundenmails (Wunsch 4)
+
+    public function test_sunny_sieht_mails_im_verlauf_und_antwortet_nicht_uebers_deck(): void
+    {
+        Mail::fake();
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->forceFill(['quelle' => Quelle::Email, 'mail_thread_id' => 'thr-9', 'gmail_link' => 'https://mail.google.com/mail/u/0/#inbox/thr-9'])->save();
+        $mail = new Comment(['ticket_id' => $ticket->id, 'body' => 'Betreff: Nachtrag', 'ist_intern' => true]);
+        $mail->forceFill(['quelle' => Quelle::Email, 'mail_message_id' => 'm-9', 'mail_von' => 'Karla <k@x.example>', 'mail_link' => 'https://mail.google.com/mail/u/0/#inbox/m-9'])->save();
+
+        $daten = $this->werkzeug('ticket_anzeigen', ['ticket' => 'LDX-'.$ticket->nummer]);
+        $this->assertSame('thr-9', $daten['ticket']['thread_id']);
+        $this->assertStringEndsWith('thr-9', $daten['ticket']['gmail_link']);
+        $this->assertSame('Mail vom Kunden', $daten['kommentare'][0]['sichtbarkeit']);
+        $this->assertSame('Karla <k@x.example>', $daten['kommentare'][0]['von']);
+        $this->assertStringEndsWith('m-9', $daten['kommentare'][0]['gmail_link']);
+
+        $neue = $this->werkzeug('uebersicht')['neue_mails'];
+        $this->assertSame(['neues Ticket', 'Folgemail'], array_values(array_unique(array_column($neue, 'art'))));
+
+        $daten = $this->werkzeug('antwort_entwerfen', ['ticket' => 'LDX-'.$ticket->nummer, 'text' => 'Hallo Karla'], fehlerErwartet: true);
+        $this->assertStringContainsString('Gmail', $daten['fehler']);
+        $this->assertSame('thr-9', $daten['thread_id']);
+        $this->assertSame(1, Comment::count());
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+    }
+
+    public function test_entwuerfe_archivierter_tickets_fallen_aus_uebersicht_und_glocke(): void
+    {
+        [$ticket] = $this->ticketMitKundenzugang();
+        $this->werkzeug('antwort_entwerfen', ['ticket' => 'LDX-'.$ticket->nummer, 'text' => 'Hallo, erledigt.']);
+        $this->assertCount(1, $this->werkzeug('uebersicht')['entwuerfe_warten']);
+        $this->assertSame(1, $this->nils->unreadNotifications()->count());
+
+        $ticket->archivieren($this->nils, 'Doch nicht nötig');
+
+        $this->assertSame([], $this->werkzeug('uebersicht')['entwuerfe_warten']);
+        $this->assertSame(0, $this->nils->unreadNotifications()->count());
+        // Die Meldung bleibt als Gedächtnis stehen.
+        $this->assertSame(1, $this->nils->notifications()->count());
     }
 }

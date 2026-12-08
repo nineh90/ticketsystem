@@ -48,6 +48,9 @@ class Darstellung
             // wenn das Deck sie auch verlinkt (http/https oder www.).
             'seite' => filled($ticket->seite) ? $ticket->seite : null,
             'seite_link' => $ticket->seitenLink(),
+            // Aus einer Kundenmail: in diesem Gmail-Verlauf antworten.
+            'thread_id' => $ticket->mail_thread_id,
+            'gmail_link' => $ticket->gmail_link,
             'url' => $ticket->oeffentlicheAdresse(),
         ];
     }

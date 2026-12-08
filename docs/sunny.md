@@ -77,6 +77,7 @@ Alle Antworten sind kompaktes JSON. Jede Ticketzeile hat dieselbe Form:
 {"kennung":"LDX-5","titel":"…","kunde":"Lerndex","projekt":"Website","status":"Review",
  "offen":true,"prioritaet":"hoch","faellig_am":"2026-12-12","zustaendig":"Nils",
  "seite":"www.lerndex.de/kurse","seite_link":"https://www.lerndex.de/kurse",
+ "thread_id":null,"gmail_link":null,
  "url":"https://intern.nils-digital.de/tickets/ldx-5-…"}
 ```
 
@@ -93,9 +94,9 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 
 | Werkzeug | Parameter | Liefert |
 |---|---|---|
-| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, fällige Wiedervorlagen (`wiedervorlagen_faellig`: heute dran oder überfällig), Treffen der nächsten 7 Tage, offene Angebote (wie `angebote_auflisten`), Antwort-Entwürfe, die auf Freigabe warten (`entwuerfe_warten`), Neues seit gestern (Tickets, Antworten von Kunden) |
+| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, fällige Wiedervorlagen (`wiedervorlagen_faellig`: heute dran oder überfällig), Treffen der nächsten 7 Tage, offene Angebote (wie `angebote_auflisten`), Antwort-Entwürfe, die auf Freigabe warten (`entwuerfe_warten`, ohne archivierte Tickets), Kundenmails seit gestern (`neue_mails`: `art` „neues Ticket“ oder „Folgemail“, `von`, `am`, `ticket`), Neues seit gestern (Tickets, Antworten von Kunden) |
 | `tickets_suchen` | `text`, `kunde`, `projekt`, `status`, `prioritaet`, `zugewiesen_an` („ich“, „niemand“, Name), `zustand` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Ticketzeilen, wichtigste zuerst |
-| `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `Entwurf für den Kunden, wartet auf Freigabe` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe, `intern`) |
+| `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `Entwurf für den Kunden, wartet auf Freigabe` / `Mail vom Kunden` mit `gmail_link` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe, `intern`) |
 | `kunden_suchen` | `text`, `betreuung`, `grenze`, `seite` | Kunden mit Zahl der offenen Tickets |
 | `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
 | `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
@@ -204,6 +205,19 @@ und `hinweis` wie bei Titel und Beschreibung. Bei Tickets, die **der Kunde
 gemeldet** hat, ergänzt Sunny die Seite nur, solange sie leer ist.
 Überschreiben oder Entfernen wird abgewiesen, das geht nur im Deck.
 
+### Kundenmails (POST /api/v1/mails)
+
+Kundenmails kommen über n8n als Ticket ins Deck (`docs/n8n.md`). Für Sunny:
+
+- Jede Ticketzeile trägt `thread_id` und `gmail_link`. Ist `thread_id`
+  gesetzt, kam das Ticket aus einer Mail; geantwortet wird **im Gmail-Verlauf**.
+  `antwort_entwerfen` lehnt solche Tickets ab (Fehler mit `thread_id` und
+  `gmail_link`), damit der Kunde nicht zwei Absender und zwei Verläufe hat.
+- Folgemails stehen in `ticket_anzeigen` als „Mail vom Kunden“ mit Absender,
+  Zeitpunkt und `gmail_link`.
+- `uebersicht.neue_mails` nennt neue Tickets aus Mails und Folgemails seit
+  gestern früh.
+
 ### Anhänge (NID-65)
 
 Ein Anhang direkt am Ticket stünde im Kundenbereich. `anhang_hochladen`
@@ -241,7 +255,9 @@ und den Link in die Kundenakte.
 Archivieren statt löschen: `tickets.archiviert_at`, `archiviert_von`,
 `archiv_grund`. Ein globaler Scope am Ticket nimmt archivierte Tickets aus
 allen Listen, dem Brett, den Zahlen, dem Kundenbereich und Sunnys Antworten;
-Kommentare, Anhänge, Zeiten und Wiedervorlagen bleiben dran. Im Deck: Knopf
+Kommentare, Anhänge, Zeiten und Wiedervorlagen bleiben dran. Entwürfe an
+archivierten Tickets zählen in `entwuerfe_warten` nicht mehr, und ungelesene
+Glocken-Meldungen zum Ticket werden beim Archivieren als gelesen markiert. Im Deck: Knopf
 „Archivieren“ (mit Grund) auf der Ticketseite, Filter „Nur archivierte“ in
 der Ticketliste, auf der Seite eines archivierten Tickets ein Hinweis und
 „Zurückholen“. Kein Statuswechsel, keine Meldung. Der Kunde sieht ein
@@ -252,6 +268,8 @@ Sunny archiviert keine Tickets, die der Kunde gerade im Kundenbereich sieht
 dort verschwänden sie still. Das entscheidet Nils im Deck.
 
 ### Antwort-Entwürfe (NID-65)
+
+Nicht für Tickets aus Kundenmails, siehe oben.
 
 `antwort_entwerfen` legt einen Kommentar mit `ist_intern = true` und
 `wartet_auf_freigabe = true` an. Weil er bis zur Freigabe intern ist,

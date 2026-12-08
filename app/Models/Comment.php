@@ -47,6 +47,11 @@ class Comment extends Model
     /** "Sunny (für Nils)" oder einfach der Name. */
     public function autorAnzeige(): string
     {
+        // Eine Mail vom Kunden (POST /api/v1/mails) hat keinen Zugang dahinter.
+        if ($this->mail_message_id !== null) {
+            return $this->mail_von ?? 'Mail';
+        }
+
         $name = $this->autor?->name;
 
         if ($this->quelle !== null) {
@@ -108,6 +113,12 @@ class Comment extends Model
         // Ein Entwurf ist ohnehin intern; die zweite Bedingung ist der Gurt
         // zu diesen Hosenträgern.
         return $query->where('ist_intern', false)->where('wartet_auf_freigabe', false);
+    }
+
+    /** Eine Mail vom Kunden, die n8n ins Gespräch gehängt hat. */
+    public function istMail(): bool
+    {
+        return $this->mail_message_id !== null;
     }
 
     public function istEntwurf(): bool

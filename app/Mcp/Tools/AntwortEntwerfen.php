@@ -49,6 +49,16 @@ class AntwortEntwerfen extends Werkzeug
             return $this->fehler('Keine Berechtigung, an diesem Ticket zu schreiben.');
         }
 
+        // Kam das Ticket aus einer Mail, wird aus Gmail geantwortet. Ein
+        // freigegebener Entwurf hier wäre ein zweiter Absender und ein
+        // zweiter Verlauf für denselben Kunden.
+        if ($ticket->istAusMail()) {
+            return $this->fehler('Dieses Ticket kam per Mail; geantwortet wird im Gmail-Verlauf, nicht über das Deck. Bitte dort einen Entwurf anlegen.', [
+                'thread_id' => $ticket->mail_thread_id,
+                'gmail_link' => $ticket->gmail_link,
+            ]);
+        }
+
         $entwurf = Comment::alsEntwurf([
             'ticket_id' => $ticket->getKey(),
             'user_id' => $nutzer->getKey(),

@@ -15,6 +15,7 @@
         @php
             $vomKunden = $kommentar->autor?->istKunde() ?? false;
             $art = match (true) {
+                $kommentar->istMail() => 'mail',
                 $vomKunden => 'kunde',
                 $kommentar->istEntwurf() => 'entwurf',
                 $kommentar->ist_intern => 'intern',
@@ -29,7 +30,7 @@
                 'bg-warning-500/5 ring-warning-500/25' => $art === 'intern',
                 'bg-danger-500/5 ring-danger-500/40' => $art === 'entwurf',
                 'bg-primary-500/5 ring-primary-500/25' => $art === 'sichtbar',
-                'bg-info-500/10 ring-info-500/30' => $art === 'kunde',
+                'bg-info-500/10 ring-info-500/30' => in_array($art, ['kunde', 'mail'], true),
                 'ring-2 ring-warning-500/60' => $kommentar->istOffeneFrage() && $kommentar->frage_an === $ich->id,
             ])
         >
@@ -43,12 +44,13 @@
                     'bg-warning-500/15 text-warning-400' => $art === 'intern',
                     'bg-danger-500/15 text-danger-400' => $art === 'entwurf',
                     'bg-primary-500/15 text-primary-400' => $art === 'sichtbar',
-                    'bg-info-500/15 text-info-400' => $art === 'kunde',
+                    'bg-info-500/15 text-info-400' => in_array($art, ['kunde', 'mail'], true),
                 ])>
                     <x-filament::icon
                         :icon="match ($art) {
                             'intern' => 'heroicon-m-lock-closed',
                             'entwurf' => 'heroicon-m-clock',
+                            'mail' => 'heroicon-m-envelope',
                             'sichtbar' => 'heroicon-m-eye',
                             default => 'heroicon-m-user',
                         }"
@@ -57,6 +59,7 @@
                     {{ match ($art) {
                         'intern' => 'Interne Notiz',
                         'entwurf' => 'Entwurf für den Kunden · wartet auf Freigabe',
+                        'mail' => 'Mail vom Kunden',
                         'sichtbar' => 'Sieht der Kunde',
                         default => 'Vom Kunden',
                     } }}
@@ -85,6 +88,12 @@
                 </span>
 
                 <span class="ms-auto flex items-center gap-3">
+                    @if ($kommentar->istMail() && filled($kommentar->mail_link))
+                        <a href="{{ $kommentar->mail_link }}" target="_blank" rel="noopener noreferrer" class="text-gray-400 hover:text-primary-400">
+                            In Gmail öffnen
+                        </a>
+                    @endif
+
                     @if ($kommentar->istOffeneFrage() && ($ich->istAdmin() || $kommentar->frage_an === $ich->id || $kommentar->user_id === $ich->id))
                         <button type="button" wire:click="beantwortet({{ $kommentar->id }})" class="text-gray-400 hover:text-success-400">
                             Als beantwortet abhaken

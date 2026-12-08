@@ -131,6 +131,107 @@ binnen eines Tages ein unbenutzbares System.
 Als Wert eignet sich die `Message-ID` der Mail — sie ist ohnehin eindeutig und
 bleibt über Wiederholungen hinweg gleich.
 
+## `POST /api/v1/mails` — Kundenmails als Ticket
+
+Für den Ablauf „Mail – Eingang“: nach dem Einsortieren jede Kundenmail
+hierher. **Nur mit `TICKET_API_TOKEN`** (n8n), das Website-Token wird
+abgewiesen. Höchstens 120 Aufrufe je Minute.
+
+| Feld | | Bedeutung |
+|---|---|---|
+| `message_id` | Pflicht | Gmail-`message_id`. Eindeutig je Mail, schützt vor Doppelten. |
+| `thread_id` | Pflicht | Gmail-Verlauf. Folgemails im selben Verlauf gehören zum selben Ticket. |
+| `von_email`, `von_name` | | Absender. |
+| `antwort_an` | E-Mail | Reply-To. Wird zur Zuordnung genutzt, wenn `von_email` nichts findet. |
+| `betreff` | Pflicht | Titel des Tickets, ohne „Re:/AW:/WG:/Fwd:“. |
+| `text` | Pflicht, bis 20000 | Mailtext ohne HTML. |
+| `empfangen_am` | Datum/Zeit | Steht im Ticket; bei Folgemails der Zeitpunkt des Eintrags. |
+| `kategorie` | | `kunde`, `support`, `lead`, `lerndex` (andere Werte gelten wie `kunde`). |
+| `unterart` | | Bei `lerndex`: `fehler` (Art Fehler) oder `feedback` (Art Änderung). |
+| `projekt` | Slug | Optionale Vorgabe des Projekts; schlägt die Auswahl unten. |
+| `zusammenfassung` | bis 2000 | Steht oben in der Beschreibung bzw. im Eintrag. |
+| `prioritaet` | `niedrig`, `normal`, `hoch`, `dringend` | Vorgabe `normal`. |
+| `frist` | `JJJJ-MM-TT` | Wird die Fälligkeit. |
+| `gmail_link` | https | Link zur Mail in Gmail; am Ticket und am Eintrag. |
+
+### Was passiert
+
+1. **`message_id` schon bekannt** (als erste Mail eines Tickets in
+   `external_ref` oder als Folgemail): nichts. Antwort `200`,
+   `ergebnis: doppelt`, das bestehende Ticket.
+2. **Verlauf hat schon ein Ticket:** die Mail kommt als Eintrag „Mail vom
+   Kunden“ ins Gespräch des Tickets (intern, mit Absender, Zeitpunkt und
+   Gmail-Link). `200`, `ergebnis: angehaengt`.
+   - Ist das Ticket abgeschlossen, geht es wieder auf („Offen“, bzw. „In
+     Arbeit“, wenn jemand zuständig ist): `wieder_geoeffnet: true`.
+   - Wartete es auf den Kunden, kommt es aus der Wartestellung.
+   - Ist es archiviert, entsteht ein neues Ticket mit „Folgemail zu NID-54
+     (archiviert)“ oben in der Beschreibung: `ergebnis: neu`,
+     `verweis_auf: "NID-54"`.
+3. **Sonst ein neues Ticket** (`201`, `ergebnis: neu`), Quelle „E-Mail“.
+   Beschreibung: Zusammenfassung, Kopf (Von, Antwort an, Empfangen,
+   Betreff), dann der Mailtext. `seite` bleibt leer.
+
+### Wie der Kunde erkannt wird
+
+Über `von_email` (sonst `antwort_an`), in dieser Reihenfolge:
+
+1. Kontakte der Kunden
+2. Kundenzugänge (Anmelde- und Benachrichtigungsadresse)
+3. Haupt- und Rechnungsadresse des Kunden
+4. Die **Domain**: Kontakte, Zugänge und Adressen mit `@domain`, und die
+   Website des Kunden. Nur wenn das genau einen Kunden ergibt, und **nie bei
+   Freemailern** (gmail, googlemail, web.de, gmx, t-online, outlook,
+   hotmail, live, icloud, yahoo, aol, posteo, proton …; die Liste steht in
+   `Support\Kundenmail::FREEMAILER`).
+
+Groß- und Kleinschreibung zählt nicht. Bei `kategorie: lerndex` ist der Kunde
+immer LDX.
+
+### Wie das Projekt gewählt wird
+
+1. `projekt` mitgeschickt und vorhanden: dieses.
+2. Kein Kunde erkannt oder `kategorie: lead`: der Eingang (`anfragen`). Ist
+   der Absender doch bekannt, verweist das Ticket auf ihn (wie „Als
+   Interessent anlegen“, in der Kundenakte unter „Anfragen“).
+3. Das **einzige aktive** Projekt des Kunden.
+4. Mehrere aktive: das Projekt „Support“ (Slug `support`/`wartung` oder
+   Name „Support“), sonst das, in dem zuletzt ein Ticket bewegt wurde.
+5. Kein aktives: dieselbe Wahl unter den pausierten.
+6. Gar kein Projekt: der Eingang, mit Verweis auf den Kunden.
+
+### Antwort
+
+```json
+{
+  "ticket": {"id": 812, "kennung": "KEF-14", "titel": "Formular geht nicht", "status": "Backlog",
+             "kunde": "Kein Einzelfall", "projekt": "Website", "archiviert": false,
+             "url": "https://intern.nils-digital.de/tickets/kef-14-formular-geht-nicht"},
+  "ergebnis": "neu",
+  "neu": true,
+  "kunde_erkannt": true,
+  "erkannter_kunde": "Kein Einzelfall",
+  "wieder_geoeffnet": false,
+  "verweis_auf": null
+}
+```
+
+`erkannter_kunde` steht auch dann da, wenn das Ticket im Eingang liegt (dann
+ist `ticket.kunde` „Eingang“). Fehler bei der Prüfung: `422` mit `errors`.
+
+### Was nicht passiert
+
+- **Nichts geht an den Kunden.** Keine Eingangsbestätigung, keine Glocke,
+  keine Mail. Nils (und wer sonst zum Ticket gehört) bekommt eine Glocke:
+  „Mail von …“ für ein neues Ticket, „Neue Mail von …“ bzw. „… wieder
+  geöffnet“ für eine Folgemail.
+- **Das Ticket ist intern**, auch im freigegebenen Projekt des Kunden. Er
+  sieht es erst, wenn Nils es im Deck auf „Warten auf Kunde“ setzt. Solange
+  er es nicht sieht, meldet ihm auch ein Abschluss nichts.
+- **Geantwortet wird aus Gmail.** `antwort_entwerfen` lehnt Tickets aus
+  Mails ab; Sunny legt den Entwurf im Gmail-Verlauf an (`thread_id`,
+  `gmail_link` stehen in jeder Ticketzeile).
+
 ## Fehlerantworten
 
 | Code | Bedeutung |
