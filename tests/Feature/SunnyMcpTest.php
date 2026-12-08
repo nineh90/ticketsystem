@@ -926,4 +926,73 @@ class SunnyMcpTest extends TestCase
 
         $this->werkzeug('zeiten_auswerten', ['von' => '2026-12-08', 'bis' => '2026-12-01'], fehlerErwartet: true);
     }
+    // ------------------------------------------ Titel und Beschreibung (NID-65)
+
+    public function test_ticket_aendern_ersetzt_titel_und_beschreibung_und_gibt_das_alte_zurueck(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        $ticket->update(['titel' => 'Alt', 'beschreibung' => 'Alter Text', 'quelle' => Quelle::Manuell]);
+
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'titel' => 'Menü neu bauen', 'beschreibung' => 'Neuer Text']);
+
+        $this->assertTrue($daten['geaendert']);
+        $this->assertSame('Menü neu bauen', $daten['ticket']['titel']);
+        $this->assertSame(['titel' => 'Alt', 'beschreibung' => 'Alter Text'], $daten['vorher']);
+        // Ein internes Ticket, das nicht auf den Kunden wartet: im
+        // Kundenbereich steht es nicht.
+        $this->assertFalse($daten['kunde_sieht_es']);
+        $this->assertArrayNotHasKey('hinweis', $daten);
+        $this->assertSame('Neuer Text', $ticket->fresh()->beschreibung);
+
+        $eintrag = $ticket->activities()->where('event', 'updated')->latest('id')->first();
+        $this->assertSame('Sunny (für Nils)', Verlaufstext::wer($eintrag));
+        $this->assertSame('Menü neu bauen', $eintrag->attribute_changes['attributes']['titel']);
+
+        // Anhängen und Leeren.
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'beschreibung' => 'Nachtrag', 'beschreibung_modus' => 'anhaengen']);
+        $this->assertSame("Neuer Text\n\nNachtrag", $ticket->fresh()->beschreibung);
+
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'beschreibung' => '']);
+        $this->assertNull($ticket->fresh()->beschreibung);
+    }
+
+    public function test_beschreibung_eines_kundentickets_wird_nur_ergaenzt_und_der_kunde_erfaehrt_nichts(): void
+    {
+        Mail::fake();
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->update(['titel' => 'Geht nicht', 'beschreibung' => 'Das Formular schickt nichts ab.', 'quelle' => Quelle::Kunde]);
+
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'beschreibung' => 'Umgeschrieben'], fehlerErwartet: true);
+        $this->assertStringContainsString('selbst gemeldet', $daten['fehler']);
+        $this->assertSame('Das Formular schickt nichts ab.', $ticket->fresh()->beschreibung);
+
+        $daten = $this->werkzeug('ticket_aendern', [
+            'ticket' => 'LDX-'.$ticket->nummer,
+            'titel' => 'Kontaktformular sendet nicht',
+            'beschreibung' => 'Intern: SMTP prüfen.',
+            'beschreibung_modus' => 'anhaengen',
+        ]);
+
+        $this->assertTrue($daten['kunde_sieht_es']);
+        $this->assertStringContainsString('liest den neuen Titel', $daten['hinweis']);
+        $this->assertSame("Das Formular schickt nichts ab.\n\nIntern: SMTP prüfen.", $ticket->fresh()->beschreibung);
+        $this->assertSame('Kontaktformular sendet nicht', $ticket->fresh()->titel);
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+    }
+
+    public function test_titel_und_beschreibung_werden_streng_geprueft(): void
+    {
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket] = $this->ticketMitKundenzugang();
+        $kennung = 'LDX-'.$ticket->nummer;
+
+        $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'titel' => 'ab'], fehlerErwartet: true);
+        $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'titel' => str_repeat('x', 256)], fehlerErwartet: true);
+        $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung' => 'x', 'beschreibung_modus' => 'ueberschreiben'], fehlerErwartet: true);
+        $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung' => '', 'beschreibung_modus' => 'anhaengen'], fehlerErwartet: true);
+        $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung_modus' => 'anhaengen'], fehlerErwartet: true);
+    }
 }

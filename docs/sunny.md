@@ -107,13 +107,29 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 |---|---|---|
 | `ticket_anlegen` | `titel` (Pflicht), `kunde` oder `projekt` (eines Pflicht), `beschreibung`, `prioritaet`, `faellig_am`, `zugewiesen_an` | Ticket im ersten Stadium, Quelle `sunny`. Nur Kunde genannt und er hat genau ein laufendes Projekt: das gilt; sonst Kandidaten. Keine automatische Zuteilung. |
 | `ticket_kommentieren` | `ticket`, `text` | **immer interne Notiz**. Wer `intern` mitschickt, wird abgewiesen. |
-| `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`) | Titel und Beschreibung bleiben unberührt. Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. |
+| `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`), `titel`, `beschreibung`; dazu `beschreibung_modus` (`ersetzen`, Vorgabe, oder `anhaengen`) | Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. Titel und Beschreibung: siehe unten. |
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
 | `zeit_starten` | `ticket` (oder `projekt`, siehe unten), `notiz`, `abrechenbar` (Vorgabe `true`) | Startet die Uhr für Nils, Quelle `sunny`. Das Ticket rutscht wie im Deck auf „In Arbeit“. **Läuft schon eine Uhr, kommt sie als Fehler mit `laufend` zurück**; sie wird nicht gestoppt. |
 | `zeit_stoppen` | `notiz` | Stoppt die eigene laufende Uhr (egal an welchem Ticket) und schreibt die Dauer fest. Die Notiz kommt hinter eine Notiz vom Start. |
 | `zeit_buchen` | `ticket` (oder `projekt`), `datum` (JJJJ-MM-TT, heute bis 90 Tage zurück), `dauer_minuten` (1–720) **oder** `von` und `bis` (HH:MM, am selben Tag), `notiz` (Pflicht), `abrechenbar` | Nachtrag, Quelle `sunny`. Ohne Uhrzeit endet die Buchung heute jetzt, an einem früheren Tag beginnt sie um 9 Uhr. Nichts in der Zukunft. Ändert den Status des Tickets nicht. |
+
+### Titel und Beschreibung (NID-65)
+
+Seit NID-65 ändert `ticket_aendern` auch Titel und Beschreibung. Weil der
+Kunde beides mitliest, wenn er das Ticket im Kundenbereich sieht:
+
+- Die Antwort sagt mit `kunde_sieht_es`, ob das Ticket gerade im
+  Kundenbereich steht (dieselbe Regel wie dort: freigegebenes Projekt und
+  entweder „Warten auf Kunde“ oder vom Kunden gemeldet). Wenn ja, steht ein
+  `hinweis` dabei. Benachrichtigt wird der Kunde nicht.
+- **Hat der Kunde das Ticket selbst gemeldet** (Quelle `kunde`), ist die
+  Beschreibung seine Schilderung. Ersetzen wird abgewiesen, nur
+  `beschreibung_modus: anhaengen` geht (mit Leerzeile dahinter). Den Titel
+  darf Sunny ändern.
+- Der Verlauf hält nur den Titel fest, nicht die Beschreibung. Deshalb kommt
+  der alte Stand in der Antwort als `vorher` zurück.
 
 ### Zeiterfassung (NID-65)
 
