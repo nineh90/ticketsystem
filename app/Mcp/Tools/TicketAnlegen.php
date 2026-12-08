@@ -47,6 +47,7 @@ class TicketAnlegen extends Werkzeug
             'prioritaet' => ['sometimes', 'string', 'in:'.implode(',', array_column(Prioritaet::cases(), 'value'))],
             'faellig_am' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'zugewiesen_an' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'seite' => ['sometimes', 'nullable', 'string', 'max:2048'],
         ]);
 
         $nutzer = $this->nutzer();
@@ -114,6 +115,7 @@ class TicketAnlegen extends Werkzeug
             'ticket_status_id' => $stadium->id,
             'prioritaet' => $daten['prioritaet'] ?? Prioritaet::Normal->value,
             'faellig_am' => $daten['faellig_am'] ?? null,
+            'seite' => filled($daten['seite'] ?? null) ? trim($daten['seite']) : null,
             'assigned_to' => $zustaendig?->getKey(),
             'created_by' => $nutzer->getKey(),
             'quelle' => Quelle::Sunny,
@@ -130,6 +132,7 @@ class TicketAnlegen extends Werkzeug
         return [
             'titel' => $schema->string()->min(3)->max(255)->required()->description('Kurzer Titel.'),
             'beschreibung' => $schema->string()->max(20000)->description('Was zu tun ist.'),
+            'seite' => $schema->string()->max(2048)->description('Die Webseite, um die es geht, z. B. https://beispiel.de oder www.beispiel.de. Gehört hierhin, nicht in die Beschreibung.'),
             'kunde' => $schema->string()->max(100)->description('Name, Kürzel oder Slug des Kunden (oder projekt angeben).'),
             'projekt' => $schema->string()->max(100)->description('Name oder Slug des Projekts (oder kunde angeben).'),
             'prioritaet' => $schema->string()->enum(array_column(Prioritaet::cases(), 'value'))->description('Vorgabe: normal.'),

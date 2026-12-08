@@ -76,6 +76,7 @@ Alle Antworten sind kompaktes JSON. Jede Ticketzeile hat dieselbe Form:
 ```json
 {"kennung":"LDX-5","titel":"…","kunde":"Lerndex","projekt":"Website","status":"Review",
  "offen":true,"prioritaet":"hoch","faellig_am":"2026-12-12","zustaendig":"Nils",
+ "seite":"www.lerndex.de/kurse","seite_link":"https://www.lerndex.de/kurse",
  "url":"https://intern.nils-digital.de/tickets/ldx-5-…"}
 ```
 
@@ -106,9 +107,9 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 
 | Werkzeug | Parameter | Was passiert |
 |---|---|---|
-| `ticket_anlegen` | `titel` (Pflicht), `kunde` oder `projekt` (eines Pflicht), `beschreibung`, `prioritaet`, `faellig_am`, `zugewiesen_an` | Ticket im ersten Stadium, Quelle `sunny`. Nur Kunde genannt und er hat genau ein laufendes Projekt: das gilt; sonst Kandidaten. Keine automatische Zuteilung. |
+| `ticket_anlegen` | `titel` (Pflicht), `kunde` oder `projekt` (eines Pflicht), `beschreibung`, `prioritaet`, `faellig_am`, `zugewiesen_an`, `seite` | Ticket im ersten Stadium, Quelle `sunny`. Nur Kunde genannt und er hat genau ein laufendes Projekt: das gilt; sonst Kandidaten. Keine automatische Zuteilung. |
 | `ticket_kommentieren` | `ticket`, `text` | **immer interne Notiz**. Wer `intern` mitschickt, wird abgewiesen. |
-| `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`), `titel`, `beschreibung`; dazu `beschreibung_modus` (`ersetzen`, Vorgabe, oder `anhaengen`) | Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. Titel und Beschreibung: siehe unten. |
+| `ticket_aendern` | `ticket` und mindestens eines von `status`, `prioritaet`, `faellig_am` (oder `keine`), `zugewiesen_an` (oder `niemand`), `titel`, `beschreibung`, `seite` (leer oder `keine` entfernt sie); dazu `beschreibung_modus` (`ersetzen`, Vorgabe, oder `anhaengen`) | Bei „Warten auf Kunde“ oder einem Abschluss steht in der Antwort der Hinweis, dass der Kunde nichts erfahren hat. Titel, Beschreibung und Seite: siehe unten. |
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
@@ -181,6 +182,22 @@ Kunde beides mitliest, wenn er das Ticket im Kundenbereich sieht:
   darf Sunny ändern.
 - Der Verlauf hält nur den Titel fest, nicht die Beschreibung. Deshalb kommt
   der alte Stand in der Antwort als `vorher` zurück.
+
+### Seite am Ticket (NID-70)
+
+`seite` ist das Feld „Seite“ aus NID-41: die Webseite, um die es geht,
+Freitext bis 2048 Zeichen. `ticket_anlegen` und `ticket_aendern` setzen es,
+jede Ticketzeile liefert `seite` (wie eingetragen) und `seite_link`. Verlinkt
+wird wie im Deck (`Ticket::seitenLink()`) nur `http://`, `https://` und
+`www.` (dann mit `https://` davor). Anderer Freitext bleibt erlaubt, hat aber
+keinen `seite_link`; `javascript:` und Ähnliches wird nie verlinkt.
+
+Seit NID-70 steht die Seite im Verlauf (activitylog), mit „Sunny (für
+Nils)“, und der alte Wert kommt in `vorher` zurück. Der Kunde sieht die
+Seite im Kundenbereich, wenn er das Ticket sieht; dann gelten `kunde_sieht_es`
+und `hinweis` wie bei Titel und Beschreibung. Bei Tickets, die **der Kunde
+gemeldet** hat, ergänzt Sunny die Seite nur, solange sie leer ist.
+Überschreiben oder Entfernen wird abgewiesen, das geht nur im Deck.
 
 ### Zeiterfassung (NID-65)
 

@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Title;
 
 /**
- * Status, Priorität, Fälligkeit, Zuweisung, Titel und Beschreibung.
+ * Status, Priorität, Fälligkeit, Zuweisung, Titel, Beschreibung und Seite.
  *
  * Titel und Beschreibung kamen mit NID-65 dazu. Bis dahin blieben sie außen
  * vor, weil der Kunde sie mitliest, wenn er das Ticket sieht. Deshalb drei
@@ -34,6 +34,10 @@ use Laravel\Mcp\Server\Attributes\Title;
  *    Ersetzen nichts verloren geht, kommt der alte Text in der Antwort
  *    zurück (vorher).
  *
+ * Die Seite (NID-70) sieht der Kunde ebenfalls. Bei Kundentickets darf
+ * Sunny sie nur ergänzen, solange sie leer ist; was der Kunde selbst
+ * angegeben hat, überschreibt oder entfernt sie nicht.
+ *
  * Ein Wechsel nach "Warten auf Kunde" oder in ein abschließendes Stadium
  * löst im TicketObserver eine Meldung an den Kunden aus. Während Sunny
  * handelt, filtert Benachrichtigung::zustellen alle Kundenzugänge heraus —
@@ -42,11 +46,11 @@ use Laravel\Mcp\Server\Attributes\Title;
  */
 #[Name('ticket_aendern')]
 #[Title('Ticket ändern')]
-#[Description('Status, Priorität, Fälligkeit, Zuweisung, Titel oder Beschreibung eines Tickets ändern. Der Kunde wird nicht benachrichtigt.')]
+#[Description('Status, Priorität, Fälligkeit, Zuweisung, Titel, Beschreibung oder Seite (Webseite) eines Tickets ändern. Der Kunde wird nicht benachrichtigt.')]
 class TicketAendern extends Werkzeug
 {
     /** Was sich ändern lässt; mindestens eines muss kommen. */
-    private const FELDER = ['status', 'prioritaet', 'faellig_am', 'zugewiesen_an', 'titel', 'beschreibung'];
+    private const FELDER = ['status', 'prioritaet', 'faellig_am', 'zugewiesen_an', 'titel', 'beschreibung', 'seite'];
 
     public function handle(Request $request): Response
     {
@@ -59,6 +63,7 @@ class TicketAendern extends Werkzeug
             'titel' => ['sometimes', 'string', 'min:3', 'max:255'],
             'beschreibung' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'beschreibung_modus' => ['sometimes', 'string', 'in:ersetzen,anhaengen'],
+            'seite' => ['sometimes', 'nullable', 'string', 'max:2048'],
         ]);
 
         if (! array_intersect_key($daten, array_flip(self::FELDER))) {
@@ -144,6 +149,20 @@ class TicketAendern extends Werkzeug
             }
         }
 
+        if (array_key_exists('seite', $daten)) {
+            $seite = trim((string) $daten['seite']);
+            $seite = in_array(mb_strtolower($seite), ['', 'keine'], true) ? null : $seite;
+
+            // Wie bei der Beschreibung: was der Kunde selbst angegeben hat,
+            // ersetzt Sunny nicht. Fehlt die Seite, darf sie sie ergänzen.
+            if ($ticket->quelle === Quelle::Kunde && filled($ticket->seite) && $seite !== $ticket->seite) {
+                return $this->fehler('Dieses Ticket hat der Kunde selbst gemeldet und die Seite selbst angegeben ('.$ticket->seite.'). Sie wird nicht überschrieben oder entfernt; das geht nur im Deck.');
+            }
+
+            $vorher['seite'] = $ticket->seite;
+            $aenderungen['seite'] = $seite;
+        }
+
         $ticket->update($aenderungen);
 
         $antwort = [
@@ -151,10 +170,10 @@ class TicketAendern extends Werkzeug
             'ticket' => Darstellung::ticket($ticket->fresh()),
         ];
 
-        $textGeaendert = $ticket->wasChanged('titel') || $ticket->wasChanged('beschreibung');
+        $textGeaendert = $ticket->wasChanged(['titel', 'beschreibung', 'seite']);
 
         if ($vorher !== [] && $textGeaendert) {
-            $antwort['vorher'] = $vorher;
+            $antwort['vorher'] = array_intersect_key($vorher, $ticket->getChanges());
             $antwort['kunde_sieht_es'] = $this->kundeSiehtEs($ticket);
         }
 
@@ -163,7 +182,7 @@ class TicketAendern extends Werkzeug
         }
 
         if (($antwort['kunde_sieht_es'] ?? false) === true) {
-            $antwort['hinweis'] = trim(($antwort['hinweis'] ?? '').' Der Kunde sieht dieses Ticket im Kundenbereich und liest den neuen Titel bzw. die neue Beschreibung dort mit; benachrichtigt wurde er nicht.');
+            $antwort['hinweis'] = trim(($antwort['hinweis'] ?? '').' Der Kunde sieht dieses Ticket im Kundenbereich und liest die Änderung an Titel, Beschreibung oder Seite dort mit; benachrichtigt wurde er nicht.');
         }
 
         return $this->antwort($antwort);
@@ -193,6 +212,7 @@ class TicketAendern extends Werkzeug
             'zugewiesen_an' => $schema->string()->max(100)->description('Name oder Adresse aus dem Team, "ich", oder "niemand".'),
             'titel' => $schema->string()->min(3)->max(255)->description('Neuer Titel.'),
             'beschreibung' => $schema->string()->max(20000)->description('Neue Beschreibung. Leer zum Entfernen (nur beim Ersetzen).'),
+            'seite' => $schema->string()->max(2048)->description('Webseite, um die es geht (https://… oder www.…). Leer oder "keine" entfernt sie. Bei Kundentickets nur ergänzen, wenn leer.'),
             'beschreibung_modus' => $schema->string()->enum(['ersetzen', 'anhaengen'])->description('Vorgabe "ersetzen". Bei Tickets, die der Kunde gemeldet hat, geht nur "anhaengen".'),
         ];
     }

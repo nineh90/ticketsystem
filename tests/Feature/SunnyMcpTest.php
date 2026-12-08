@@ -244,7 +244,7 @@ class SunnyMcpTest extends TestCase
         $zeile = $daten['offen_nach_prioritaet']['tickets'][0];
         $this->assertSame('Lerndex', $zeile['kunde']);
         $this->assertStringStartsWith('https://intern.nils-digital.de/tickets/ldx-', $zeile['url']);
-        $this->assertSame(['kennung', 'titel', 'kunde', 'projekt', 'status', 'offen', 'prioritaet', 'faellig_am', 'zustaendig', 'url'], array_keys($zeile));
+        $this->assertSame(['kennung', 'titel', 'kunde', 'projekt', 'status', 'offen', 'prioritaet', 'faellig_am', 'zustaendig', 'seite', 'seite_link', 'url'], array_keys($zeile));
     }
 
     public function test_tickets_suchen_filtert_und_blaettert(): void
@@ -980,7 +980,7 @@ class SunnyMcpTest extends TestCase
         ]);
 
         $this->assertTrue($daten['kunde_sieht_es']);
-        $this->assertStringContainsString('liest den neuen Titel', $daten['hinweis']);
+        $this->assertStringContainsString('liest die Änderung an Titel', $daten['hinweis']);
         $this->assertSame("Das Formular schickt nichts ab.\n\nIntern: SMTP prüfen.", $ticket->fresh()->beschreibung);
         $this->assertSame('Kontaktformular sendet nicht', $ticket->fresh()->titel);
 
@@ -1273,5 +1273,81 @@ class SunnyMcpTest extends TestCase
         $this->werkzeug('kunde_aendern', ['kunde' => 'KEF', 'kuerzel' => 'NEU'], fehlerErwartet: true);
         $this->werkzeug('kunde_aendern', ['kunde' => 'KEF', 'betreuung' => 'weg'], fehlerErwartet: true);
         $this->assertSame('KEF', $kunde->fresh()->kuerzel);
+    }
+
+    // ------------------------------------------------------- Seite am Ticket (NID-70)
+
+    public function test_ticket_anlegen_und_aendern_setzen_die_seite_ohne_kundenmeldung(): void
+    {
+        Mail::fake();
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$vorhanden, $zugang] = $this->ticketMitKundenzugang();
+
+        $daten = $this->werkzeug('ticket_anlegen', [
+            'titel' => 'Erstansprache Bäckerei',
+            'projekt' => $vorhanden->project->name,
+            'seite' => ' www.baeckerei.example ',
+        ]);
+        $this->assertSame('www.baeckerei.example', $daten['ticket']['seite']);
+        $this->assertSame('https://www.baeckerei.example', $daten['ticket']['seite_link']);
+
+        $ticket = Ticket::where('titel', 'Erstansprache Bäckerei')->sole();
+        $this->assertSame('www.baeckerei.example', $ticket->seite);
+
+        // Ändern: landet im Verlauf, mit Sunny als Urheberin, alter Wert in vorher.
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'https://baeckerei.example/kontakt']);
+        $this->assertSame('https://baeckerei.example/kontakt', $daten['ticket']['seite_link']);
+        $this->assertSame(['seite' => 'www.baeckerei.example'], $daten['vorher']);
+        $eintrag = $ticket->activities()->where('event', 'updated')->latest('id')->first();
+        $this->assertSame('Sunny (für Nils)', Verlaufstext::wer($eintrag));
+        $this->assertSame('https://baeckerei.example/kontakt', $eintrag->attribute_changes['attributes']['seite']);
+
+        // Freitext bleibt erlaubt, wird aber nicht verlinkt; javascript: nie.
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'Startseite, ganz unten']);
+        $this->assertSame('Startseite, ganz unten', $daten['ticket']['seite']);
+        $this->assertNull($daten['ticket']['seite_link']);
+
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'javascript:alert(1)']);
+        $this->assertNull($daten['ticket']['seite_link']);
+        $this->assertNull($ticket->fresh()->seitenLink());
+
+        // Entfernen mit "keine" oder leerem Text.
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'keine']);
+        $this->assertNull($ticket->fresh()->seite);
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'www.x.example']);
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => '']);
+        $this->assertNull($ticket->fresh()->seite);
+
+        // Zu lang wird abgewiesen.
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'https://x.example/'.str_repeat('a', 2048)], fehlerErwartet: true);
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
+    }
+
+    public function test_bei_kundentickets_wird_die_seite_nur_ergaenzt(): void
+    {
+        Mail::fake();
+        $warten = $this->stadium('warten', ['name' => 'Warten auf Kunde', 'wartet_auf_kunde' => true]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang();
+        $ticket->update(['quelle' => Quelle::Kunde, 'seite' => null, 'ticket_status_id' => $warten->id]);
+
+        // Leer: ergänzen geht, und der Hinweis sagt, dass der Kunde es sieht.
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'https://kunde.example/shop']);
+        $this->assertSame('https://kunde.example/shop', $ticket->fresh()->seite);
+        $this->assertTrue($daten['kunde_sieht_es']);
+        $this->assertStringContainsString('benachrichtigt wurde er nicht', $daten['hinweis']);
+
+        // Gesetzt: überschreiben und entfernen werden abgelehnt.
+        $daten = $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'https://anders.example'], fehlerErwartet: true);
+        $this->assertStringContainsString('nicht überschrieben', $daten['fehler']);
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'keine'], fehlerErwartet: true);
+        $this->assertSame('https://kunde.example/shop', $ticket->fresh()->seite);
+
+        // Derselbe Wert noch einmal ist kein Überschreiben.
+        $this->werkzeug('ticket_aendern', ['ticket' => 'LDX-'.$ticket->nummer, 'seite' => 'https://kunde.example/shop']);
+
+        $this->assertKundeHatNichtsErfahren($zugang);
+        Mail::assertNothingSent();
     }
 }

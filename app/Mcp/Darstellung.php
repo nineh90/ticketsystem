@@ -43,6 +43,10 @@ class Darstellung
             'prioritaet' => $ticket->prioritaet->value,
             'faellig_am' => $ticket->faellig_am?->toDateString(),
             'zustaendig' => $ticket->zustaendig?->name,
+            // Die Seite, um die es geht, wie eingetragen; seite_link nur,
+            // wenn das Deck sie auch verlinkt (http/https oder www.).
+            'seite' => filled($ticket->seite) ? $ticket->seite : null,
+            'seite_link' => $ticket->seitenLink(),
             'url' => $ticket->oeffentlicheAdresse(),
         ];
     }

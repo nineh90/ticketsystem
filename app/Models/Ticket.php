@@ -64,6 +64,9 @@ class Ticket extends Model
                 'art',
                 'assigned_to',
                 'faellig_am',
+                // Seit NID-70: Sunny setzt sie, und bei Kundentickets soll
+                // nachvollziehbar bleiben, wer sie geändert hat.
+                'seite',
             ])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()

@@ -93,6 +93,7 @@ class Verlaufstext
             'prioritaet' => 'Priorität',
             'assigned_to' => 'Zuständig',
             'faellig_am' => 'Fällig',
+            'seite' => 'Seite',
             default => $feld,
         };
     }
