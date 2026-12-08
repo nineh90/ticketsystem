@@ -10,6 +10,7 @@ use App\Filament\Resources\Customers\RelationManagers\DokumenteRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\KontakteRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\MesseRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\ProjectsRelationManager;
+use App\Filament\Resources\Customers\RelationManagers\WiedervorlagenRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\ZugaengeRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\ZugangsdatenRelationManager;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
@@ -72,6 +73,8 @@ class CustomerResource extends Resource
             // Geschäft, und ein Termin ist das, wonach man am häufigsten
             // sucht ("wann sprechen wir noch mal?").
             MesseRelationManager::class,
+            // Nachfassen gehört zum laufenden Geschäft wie die Messe (NID-65).
+            WiedervorlagenRelationManager::class,
             KontakteRelationManager::class,
             ZugangsdatenRelationManager::class,
             ZugaengeRelationManager::class,

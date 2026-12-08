@@ -9,6 +9,7 @@ use App\Models\Ticket;
 use App\Models\TicketStatus;
 use App\Models\Treffen;
 use App\Models\User;
+use App\Models\Wiedervorlage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -144,6 +145,18 @@ class Aufloesen
         }
 
         return Treffen::query()->sichtbarFuer($nutzer)->whereKey((int) $angabe)->first();
+    }
+
+    /** Eine Wiedervorlage über ihre ID (aus wiedervorlagen_auflisten). */
+    public static function wiedervorlage(string $angabe, User $nutzer): ?Wiedervorlage
+    {
+        $angabe = trim($angabe);
+
+        if (! ctype_digit($angabe)) {
+            return null;
+        }
+
+        return Wiedervorlage::query()->sichtbarFuer($nutzer)->whereKey((int) $angabe)->first();
     }
 
     /**

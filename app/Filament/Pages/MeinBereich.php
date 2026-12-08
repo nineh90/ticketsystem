@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Widgets\FaelligeWiedervorlagen;
 use App\Filament\Widgets\MailEinrichten;
 use App\Filament\Widgets\MeineNachrichten;
 use App\Filament\Widgets\MeineTickets;
@@ -64,6 +65,9 @@ class MeinBereich extends Dashboard
             // die man sich halten muss. Die Karte erscheint nur, wenn eins
             // ansteht (canView).
             MeineTreffen::class,
+            // Nachfassen: ein Datum, das heute dran ist (NID-65). Erscheint
+            // nur, wenn etwas fällig ist.
+            FaelligeWiedervorlagen::class,
             MeineUhr::class,
             MeineNachrichten::class,
             MeineTickets::class,

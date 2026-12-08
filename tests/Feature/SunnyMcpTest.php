@@ -20,6 +20,7 @@ use App\Models\TicketStatus;
 use App\Models\TimeEntry;
 use App\Models\Treffen;
 use App\Models\User;
+use App\Models\Wiedervorlage;
 use App\Models\Zugangsdaten;
 use App\Support\Benachrichtigung;
 use App\Support\Stellvertretung;
@@ -194,7 +195,8 @@ class SunnyMcpTest extends TestCase
         $this->assertSame([
             'kunde_anzeigen', 'kunden_suchen', 'projekte_auflisten', 'ticket_aendern', 'ticket_anlegen',
             'ticket_anzeigen', 'ticket_kommentieren', 'tickets_suchen', 'treffen_absagen', 'treffen_aendern',
-            'treffen_anlegen', 'treffen_auflisten', 'uebersicht', 'zeit_buchen', 'zeit_starten', 'zeit_stoppen',
+            'treffen_anlegen', 'treffen_auflisten', 'uebersicht', 'wiedervorlage_erledigen', 'wiedervorlage_setzen',
+            'wiedervorlage_verschieben', 'wiedervorlagen_auflisten', 'zeit_buchen', 'zeit_starten', 'zeit_stoppen',
             'zeiten_auswerten',
         ], $namen);
 
@@ -994,5 +996,121 @@ class SunnyMcpTest extends TestCase
         $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung' => 'x', 'beschreibung_modus' => 'ueberschreiben'], fehlerErwartet: true);
         $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung' => '', 'beschreibung_modus' => 'anhaengen'], fehlerErwartet: true);
         $this->werkzeug('ticket_aendern', ['ticket' => $kennung, 'beschreibung_modus' => 'anhaengen'], fehlerErwartet: true);
+    }
+    // ------------------------------------------------- Wiedervorlagen (NID-65)
+
+    public function test_wiedervorlage_setzen_verschieben_erledigen_ohne_kundenmeldung(): void
+    {
+        Mail::fake();
+        $this->travelTo(Carbon::parse('2026-12-08 10:00', 'Europe/Berlin'));
+        $this->stadium('backlog', ['sortierung' => 1]);
+        [$ticket, $zugang] = $this->ticketMitKundenzugang('KEF');
+
+        // Am Kunden.
+        $daten = $this->werkzeug('wiedervorlage_setzen', [
+            'kunde' => 'KEF',
+            'datum' => '2027-01-15',
+            'notiz' => 'AN-269 Förderantrag nachfragen',
+            'link' => 'https://my.sevdesk.de/fi/edit/type/AN/id/269',
+        ]);
+        $this->assertTrue($daten['angelegt']);
+        $wv = $daten['wiedervorlage'];
+        $this->assertSame(['id', 'datum', 'status', 'faellig', 'ueberfaellig_seit_tagen', 'notiz', 'link', 'kunde', 'ticket', 'erledigt_am', 'verlauf', 'url'], array_keys($wv));
+        $this->assertSame('2027-01-15', $wv['datum']);
+        $this->assertSame('offen', $wv['status']);
+        $this->assertNull($wv['ticket']);
+        $this->assertSame('Kunde KEF', $wv['kunde']);
+        $this->assertStringStartsWith('https://intern.nils-digital.de/', $wv['url']);
+
+        $modell = Wiedervorlage::findOrFail($wv['id']);
+        $this->assertSame(Quelle::Sunny, $modell->quelle);
+        $this->assertSame($this->nils->id, $modell->erstellt_von);
+
+        // Am Ticket: der Kunde kommt vom Ticket.
+        $daten = $this->werkzeug('wiedervorlage_setzen', ['ticket' => 'KEF-'.$ticket->nummer, 'datum' => '2026-12-08', 'notiz' => 'Rückruf']);
+        $this->assertSame('KEF-'.$ticket->nummer, $daten['wiedervorlage']['ticket']);
+        $this->assertTrue($daten['wiedervorlage']['faellig']);
+        $this->assertSame($ticket->customer_id, Wiedervorlage::findOrFail($daten['wiedervorlage']['id'])->customer_id);
+
+        // Verschieben.
+        $daten = $this->werkzeug('wiedervorlage_verschieben', ['id' => (string) $wv['id'], 'datum' => '2027-02-01', 'notiz' => 'Bescheid kommt später']);
+        $this->assertSame('2027-02-01', $daten['wiedervorlage']['datum']);
+        $this->assertStringContainsString('verschoben von 15.01.2027 auf 01.02.2027 (Sunny (für Nils)): Bescheid kommt später', $daten['wiedervorlage']['verlauf']);
+
+        // Erledigen, und kein zweites Mal.
+        $daten = $this->werkzeug('wiedervorlage_erledigen', ['id' => (string) $wv['id'], 'notiz' => 'Förderung bewilligt']);
+        $this->assertSame('erledigt', $daten['wiedervorlage']['status']);
+        $this->assertSame('2026-12-08', $daten['wiedervorlage']['erledigt_am']);
+        $this->assertStringContainsString('erledigt (Sunny (für Nils)): Förderung bewilligt', $daten['wiedervorlage']['verlauf']);
+        $this->assertSame($this->nils->id, Wiedervorlage::findOrFail($wv['id'])->erledigt_von);
+
+        $this->werkzeug('wiedervorlage_erledigen', ['id' => (string) $wv['id']], fehlerErwartet: true);
+        $this->werkzeug('wiedervorlage_verschieben', ['id' => (string) $wv['id'], 'datum' => '2027-03-01'], fehlerErwartet: true);
+
+        // Kunden sehen nichts davon, und es kam keine Meldung bei ihnen an.
+        $this->assertSame(0, Wiedervorlage::query()->sichtbarFuer($zugang)->count());
+        $this->assertKundeHatNichtsErfahren($zugang);
+    }
+
+    public function test_wiedervorlage_wird_streng_geprueft(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 10:00', 'Europe/Berlin'));
+        Customer::factory()->create(['name' => 'Lerndex', 'kuerzel' => 'LDX']);
+        Customer::factory()->create(['name' => 'Lerndex Akademie', 'kuerzel' => 'LDA']);
+        Customer::factory()->create(['name' => 'Kein Einzelfall', 'kuerzel' => 'KEF']);
+
+        $falsch = [
+            ['kunde' => 'KEF', 'datum' => '2026-12-07', 'notiz' => 'Gestern'],          // Vergangenheit
+            ['kunde' => 'KEF', 'datum' => '15.01.2027', 'notiz' => 'Form'],
+            ['kunde' => 'KEF', 'datum' => '2027-01-15'],                                 // ohne Notiz
+            ['kunde' => 'KEF', 'datum' => '2027-01-15', 'notiz' => 'ab'],
+            ['kunde' => 'KEF', 'datum' => '2027-01-15', 'notiz' => 'Link', 'link' => 'javascript:alert(1)'],
+            ['datum' => '2027-01-15', 'notiz' => 'Ohne Ziel'],
+            ['ticket' => 'XYZ-999', 'datum' => '2027-01-15', 'notiz' => 'Unbekannt'],
+        ];
+
+        foreach ($falsch as $angaben) {
+            $this->werkzeug('wiedervorlage_setzen', $angaben, fehlerErwartet: true);
+        }
+
+        $daten = $this->werkzeug('wiedervorlage_setzen', ['kunde' => 'Lerndex A', 'datum' => '2027-01-15', 'notiz' => 'Rät nicht'], fehlerErwartet: false);
+        $this->assertSame('Lerndex Akademie', $daten['wiedervorlage']['kunde']);
+        $daten = $this->werkzeug('wiedervorlage_setzen', ['kunde' => 'Lern', 'datum' => '2027-01-15', 'notiz' => 'Rät nicht'], fehlerErwartet: true);
+        $this->assertCount(2, $daten['kandidaten']);
+
+        $this->werkzeug('wiedervorlage_verschieben', ['id' => '999999', 'datum' => '2027-01-15'], fehlerErwartet: true);
+        $this->werkzeug('wiedervorlage_erledigen', ['id' => 'AN-269'], fehlerErwartet: true);
+        $this->assertSame(1, Wiedervorlage::count());
+    }
+
+    public function test_wiedervorlagen_auflisten_und_uebersicht(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-08 10:00', 'Europe/Berlin'));
+        $kef = Customer::factory()->create(['name' => 'Kein Einzelfall', 'kuerzel' => 'KEF']);
+        $ldx = Customer::factory()->create(['name' => 'Lerndex', 'kuerzel' => 'LDX']);
+
+        $ueberfaellig = Wiedervorlage::factory()->for($kef, 'customer')->create(['datum' => '2026-12-05', 'notiz' => 'Überfällig']);
+        $heute = Wiedervorlage::factory()->for($ldx, 'customer')->create(['datum' => '2026-12-08', 'notiz' => 'Heute']);
+        Wiedervorlage::factory()->for($kef, 'customer')->create(['datum' => '2026-12-14', 'notiz' => 'Nächste Woche']);
+        Wiedervorlage::factory()->for($kef, 'customer')->create(['datum' => '2027-01-15', 'notiz' => 'Weit weg']);
+        Wiedervorlage::factory()->for($kef, 'customer')->create(['datum' => '2026-12-01', 'notiz' => 'Erledigt'])->erledigen($this->nils, 'ok');
+
+        $daten = $this->werkzeug('wiedervorlagen_auflisten');
+        $this->assertSame('2026-12-15', $daten['bis']);
+        $this->assertSame(['Überfällig', 'Heute', 'Nächste Woche'], array_column($daten['wiedervorlagen'], 'notiz'));
+        $this->assertSame(3, $daten['wiedervorlagen'][0]['ueberfaellig_seit_tagen']);
+        $this->assertSame(3, $daten['gesamt']);
+
+        $daten = $this->werkzeug('wiedervorlagen_auflisten', ['kunde' => 'KEF', 'bis' => '2027-12-31']);
+        $this->assertSame(['Überfällig', 'Nächste Woche', 'Weit weg'], array_column($daten['wiedervorlagen'], 'notiz'));
+
+        $daten = $this->werkzeug('wiedervorlagen_auflisten', ['status' => 'erledigt']);
+        $this->assertSame(['Erledigt'], array_column($daten['wiedervorlagen'], 'notiz'));
+
+        $this->werkzeug('wiedervorlagen_auflisten', ['status' => 'faellig'], fehlerErwartet: true);
+
+        $daten = $this->werkzeug('uebersicht');
+        $this->assertSame(2, $daten['wiedervorlagen_faellig']['anzahl']);
+        $this->assertSame([$ueberfaellig->id, $heute->id], array_column($daten['wiedervorlagen_faellig']['eintraege'], 'id'));
     }
 }

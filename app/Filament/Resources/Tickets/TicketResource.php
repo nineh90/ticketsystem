@@ -9,6 +9,7 @@ use App\Filament\Resources\Tickets\Pages\ViewTicket;
 use App\Filament\Resources\Tickets\RelationManagers\AktivitaetRelationManager;
 use App\Filament\Resources\Tickets\RelationManagers\AnhaengeRelationManager;
 use App\Filament\Resources\Tickets\RelationManagers\TimeEntriesRelationManager;
+use App\Filament\Resources\Tickets\RelationManagers\WiedervorlagenRelationManager;
 use App\Filament\Resources\Tickets\Schemas\TicketForm;
 use App\Filament\Resources\Tickets\Tables\TicketsTable;
 use App\Models\Ticket;
@@ -97,6 +98,7 @@ class TicketResource extends Resource
         return [
             AnhaengeRelationManager::class,
             TimeEntriesRelationManager::class,
+            WiedervorlagenRelationManager::class,
             AktivitaetRelationManager::class,
         ];
     }

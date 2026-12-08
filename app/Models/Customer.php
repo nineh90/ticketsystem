@@ -109,6 +109,11 @@ class Customer extends Model
      * sichtbarFuer davor. Beim Kunden passiert das an genau einer Stelle
      * (dem Messe-Widget auf seiner Übersicht).
      */
+    public function wiedervorlagen(): HasMany
+    {
+        return $this->hasMany(Wiedervorlage::class);
+    }
+
     public function treffen(): HasMany
     {
         return $this->hasMany(Treffen::class);

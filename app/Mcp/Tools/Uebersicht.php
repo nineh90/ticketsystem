@@ -11,6 +11,7 @@ use App\Models\Comment;
 use App\Models\Dokument;
 use App\Models\Ticket;
 use App\Models\Treffen;
+use App\Models\Wiedervorlage;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -29,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  */
 #[Name('uebersicht')]
 #[Title('Übersicht')]
-#[Description('Was heute und diese Woche ansteht: offene Tickets nach Priorität, überfällige und diese Woche fällige Tickets, Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern.')]
+#[Description('Was heute und diese Woche ansteht: Tickets nach Priorität, überfällig und diese Woche fällig, fällige Wiedervorlagen, Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern.')]
 #[IsReadOnly]
 class Uebersicht extends Werkzeug
 {
@@ -66,6 +67,12 @@ class Uebersicht extends Werkzeug
             'offen_nach_prioritaet' => $abschnitt(Darstellung::nachPrioritaet($tickets()->offen())),
             'ueberfaellig' => $abschnitt($tickets()->ueberfaellig()->orderBy('faellig_am')),
             'faellig_diese_woche' => $abschnitt($tickets()->faelligBis(today()->endOfWeek())->orderBy('faellig_am')),
+            // Fürs Tagesbriefing: was heute dran oder überfällig ist (NID-65).
+            'wiedervorlagen_faellig' => [
+                'anzahl' => Wiedervorlage::query()->sichtbarFuer($nutzer)->faellig()->count(),
+                'eintraege' => Wiedervorlage::query()->sichtbarFuer($nutzer)->faellig()->nachDringlichkeit()
+                    ->limit($grenze)->get()->map(Darstellung::wiedervorlage(...))->all(),
+            ],
             'treffen_naechste_7_tage' => Treffen::query()
                 ->sichtbarFuer($nutzer)
                 ->nichtAbgesagt()

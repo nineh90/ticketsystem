@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Ticket;
 use App\Models\TimeEntry;
 use App\Models\Treffen;
+use App\Models\Wiedervorlage;
 use App\Support\Dauer;
 use App\Support\Messe;
 use Illuminate\Database\Eloquent\Builder;
@@ -79,6 +80,30 @@ class Darstellung
             'crew' => $treffen->crew->pluck('name')->values()->all(),
             'besprechungslink' => $treffen->url,
             'url' => Messe::urlIntern($treffen),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function wiedervorlage(Wiedervorlage $wv): array
+    {
+        $wv->loadMissing(['customer:id,name,kuerzel,slug', 'ticket.customer:id,kuerzel']);
+
+        return [
+            'id' => $wv->id,
+            'datum' => $wv->datum->toDateString(),
+            'status' => $wv->istErledigt() ? 'erledigt' : 'offen',
+            'faellig' => $wv->istFaellig(),
+            'ueberfaellig_seit_tagen' => $wv->istUeberfaellig() ? (int) $wv->datum->diffInDays(today()) : null,
+            'notiz' => $wv->notiz,
+            'link' => $wv->link,
+            'kunde' => $wv->customer?->name,
+            'ticket' => $wv->ticket?->kennung(),
+            'erledigt_am' => $wv->erledigt_at?->toDateString(),
+            'verlauf' => $wv->verlauf,
+            // Ins Deck: zum Ticket, sonst zur Kundenakte. Dort steht sie als
+            // Reiter "Wiedervorlagen".
+            'url' => $wv->ticket?->oeffentlicheAdresse()
+                ?? ($wv->customer ? CustomerResource::getUrl('view', ['record' => $wv->customer], panel: 'admin') : null),
         ];
     }
 

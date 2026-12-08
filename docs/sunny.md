@@ -92,13 +92,14 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 
 | Werkzeug | Parameter | Liefert |
 |---|---|---|
-| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern (Tickets, Antworten von Kunden) |
+| `uebersicht` | `je_abschnitt` | Zahlen (offen, wartet auf uns, offene Anfragen), offene Tickets nach Priorität, überfällig, fällig diese Woche, fällige Wiedervorlagen (`wiedervorlagen_faellig`: heute dran oder überfällig), Treffen der nächsten 7 Tage, offene Angebote, Neues seit gestern (Tickets, Antworten von Kunden) |
 | `tickets_suchen` | `text`, `kunde`, `projekt`, `status`, `prioritaet`, `zugewiesen_an` („ich“, „niemand“, Name), `zustand` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Ticketzeilen, wichtigste zuerst |
 | `ticket_anzeigen` | `ticket` (Kennung oder Adresse) | Ticket mit Beschreibung, Kommentaren (`intern` / `für den Kunden sichtbar` / `vom Kunden`, die jüngsten 50) und der Liste der Anhänge (nur Name, Typ, Größe) |
 | `kunden_suchen` | `text`, `betreuung`, `grenze`, `seite` | Kunden mit Zahl der offenen Tickets |
 | `kunde_anzeigen` | `kunde` | Stammdaten, Kontakte, Projekte, offene Tickets, Treffen. **Ohne Zugangsdaten.** |
 | `projekte_auflisten` | `kunde`, `grenze` (Vorgabe 50, höchstens 100), `seite` | wie `GET /api/v1/projects` |
 | `treffen_auflisten` | `von`, `bis` (JJJJ-MM-TT; Vorgabe heute bis +14 Tage), `kunde`, `abgesagte`, `grenze`, `seite` | Treffen mit `id`, Kunde, Crew, Link, ob eingeladen |
+| `wiedervorlagen_auflisten` | `bis` (JJJJ-MM-TT), `kunde`, `status` (`offen`\|`erledigt`\|`alle`, Vorgabe `offen`), `grenze`, `seite` | Wiedervorlagen mit `id`, Datum, Status, `faellig`, `ueberfaellig_seit_tagen`, Notiz, Link, Kunde, Ticket, Verlauf, `url`. Vorgabe: offene bis heute + 7 Tage, überfällige zuerst. Bei `erledigt`/`alle` ohne `bis` keine Grenze, erledigte nach Erledigungsdatum. |
 | `zeiten_auswerten` | `kunde`, `projekt`, `von`, `bis` (JJJJ-MM-TT; Vorgabe Monatsanfang vor 11 Monaten bis heute) | Gebuchte Zeit gesamt, je Kunde (darin je Projekt) und je Person: Minuten, abrechenbar / nicht abrechenbar, offen zum Abrechnen, abgerechnet; dazu Rechnungen im Zeitraum (Anzahl, Betrag, ohne stornierte) und `euro_je_stunde`. Laufende Uhren zählen nicht mit. |
 
 ### Schreiben
@@ -111,9 +112,31 @@ ein Fehler mit `kandidaten` zurück, und Sunny fragt nach. Geraten wird nie.
 | `treffen_anlegen` | `titel`, `beginnt_am` (`JJJJ-MM-TT HH:MM`, deutsche Zeit, nicht in der Vergangenheit), `dauer_minuten`, `kunde`, `projekt`, `notiz`, `besprechungslink` (https) | **immer ohne Einladung** (`kunden_sichtbar = false`). Wer `einladen` mitschickt, wird abgewiesen. Einladen schaltet Nils im Deck frei. |
 | `treffen_aendern` | `treffen` (ID aus `treffen_auflisten` oder ein Link mit `/treffen/<id>`) und mindestens eines von `titel`, `beginnt_am`, `dauer_minuten`, `notiz`, `besprechungslink` | Verschieben oder den Meet-Link nachtragen. **Ist das Treffen für den Kunden freigegeben, gehen nur Titel, Notiz und Link**, sonst kommt ein Fehler mit Link ins Deck. Abgesagte Treffen werden nicht geändert. |
 | `treffen_absagen` | `treffen`, `grund` | setzt `abgesagt_at` (absagen, nicht löschen); der Grund kommt mit Datum in die Notiz. **Nur bei nicht freigegebenen Treffen**, sonst Fehler mit Link ins Deck. |
+| `wiedervorlage_setzen` | `ticket` oder `kunde` (eines Pflicht), `datum` (JJJJ-MM-TT, heute oder später), `notiz` (3–255), `link` (http/https) | Legt eine Wiedervorlage an, Quelle `sunny`. Am Ticket gilt dessen Kunde. Keine Meldung, an niemanden. |
+| `wiedervorlage_verschieben` | `id`, `datum` (heute oder später), `notiz` | Nur offene. Altes Datum, neues Datum und Grund kommen mit Datum in den `verlauf`. |
+| `wiedervorlage_erledigen` | `id`, `notiz` | Setzt erledigt (mit Datum und Person), das Ergebnis kommt in den `verlauf`. Sie bleibt in der Historie. Schon erledigte: Fehler. |
 | `zeit_starten` | `ticket` (oder `projekt`, siehe unten), `notiz`, `abrechenbar` (Vorgabe `true`) | Startet die Uhr für Nils, Quelle `sunny`. Das Ticket rutscht wie im Deck auf „In Arbeit“. **Läuft schon eine Uhr, kommt sie als Fehler mit `laufend` zurück**; sie wird nicht gestoppt. |
 | `zeit_stoppen` | `notiz` | Stoppt die eigene laufende Uhr (egal an welchem Ticket) und schreibt die Dauer fest. Die Notiz kommt hinter eine Notiz vom Start. |
 | `zeit_buchen` | `ticket` (oder `projekt`), `datum` (JJJJ-MM-TT, heute bis 90 Tage zurück), `dauer_minuten` (1–720) **oder** `von` und `bis` (HH:MM, am selben Tag), `notiz` (Pflicht), `abrechenbar` | Nachtrag, Quelle `sunny`. Ohne Uhrzeit endet die Buchung heute jetzt, an einem früheren Tag beginnt sie um 9 Uhr. Nichts in der Zukunft. Ändert den Status des Tickets nicht. |
+
+### Wiedervorlagen (NID-65)
+
+„Nachfassen am“: eine Wiedervorlage hat Datum, Notiz, optional einen Link
+(etwa zum Angebot in sevDesk, Angebote liegen nicht im Deck) und ist offen
+oder erledigt. Sie hängt **immer an einem Kunden**, optional zusätzlich an
+einem seiner Tickets. Pro Ticket oder Kunde kann es mehrere geben; erledigte
+bleiben stehen, Verschieben und Erledigen stehen mit Datum, Person und Grund
+im `verlauf`.
+
+Im Deck: Menüpunkt **Wiedervorlagen** (fällige oben, Zahl der fälligen am
+Menüpunkt), Reiter an der Kundenakte (mit denen an seinen Tickets) und am
+Ticket, Karte **Nachfassen** auf der Wache (heute fällig oder überfällig,
+selbst angelegt oder am eigenen Ticket). Anlegen, ändern, verschieben,
+erledigen, wieder öffnen geht dort.
+
+**Nur intern.** Kunden sehen Wiedervorlagen nie (Policy und Scope), es gibt
+keinen Observer und keine Meldung. Erinnert wird über die Wache und Sunnys
+Tagesbriefing (`uebersicht` → `wiedervorlagen_faellig`), nicht per Mail.
 
 ### Titel und Beschreibung (NID-65)
 
@@ -153,7 +176,7 @@ steht „Sunny (für Nils)“.
 Durch Tests abgesichert (`tests/Feature/SunnyMcpTest.php`):
 
 - **Über MCP geht nichts an Kunden.** Keine öffentlichen Kommentare, keine
-  Einladungen, keine Dokument-Freigaben, keine Mails, kein Tresor, kein
+  Einladungen, keine Wiedervorlagen beim Kunden, keine Dokument-Freigaben, keine Mails, kein Tresor, kein
   Löschen (Treffen werden abgesagt, nicht gelöscht). Werkzeuge dafür gibt es
   schlicht nicht.
 - **Meldungen laufen weiter, aber nur nach innen.** Solange Sunny handelt,

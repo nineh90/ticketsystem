@@ -365,6 +365,11 @@ class Ticket extends Model
         return $this->hasMany(Comment::class)->offeneFragen();
     }
 
+    public function wiedervorlagen(): HasMany
+    {
+        return $this->hasMany(Wiedervorlage::class);
+    }
+
     public function timeEntries(): HasMany
     {
         return $this->hasMany(TimeEntry::class);
